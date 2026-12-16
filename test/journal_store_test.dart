@@ -295,6 +295,37 @@ void main() {
     expect(store.attachmentsOf(r.path), hasLength(1));
   });
 
+  for (final path in ['2026.md', '2026/12.md']) {
+    test('$path ne possède pas le dossier de même nom', () async {
+      final month = await store.save(entry: entry('mois'), now: now);
+      file(path).writeAsStringSync('résumé');
+      expect(store.attachmentsOf(path), isEmpty);
+      await store.delete(path);
+      expect(store.listEntries(), [month.path]);
+      expect(file(month.path).existsSync(), isTrue);
+    });
+
+    test('$path : pièces jointes dans un dossier à part', () async {
+      final month = await store.save(entry: entry('mois'), now: now);
+      file(path).writeAsStringSync('résumé');
+      await store.save(
+        entry: entry('résumé'),
+        now: now,
+        path: path,
+        original: 'résumé',
+        attachments: [source('notes.md', 'jointe')],
+      );
+      final stem = path.substring(0, path.length - 3);
+      expect(store.attachmentsOf(path).single.path, endsWith('-pj/notes.md'));
+      expect(await store.read(path), contains('-pj/notes.md)'));
+      expect(store.listEntries(), unorderedEquals([path, month.path]));
+      await store.delete(path);
+      expect(store.listEntries(), [month.path]);
+      expect(Directory('${root.path}/$stem-pj').existsSync(), isFalse);
+      expect(Directory('${root.path}/.corbeille').listSync(), isNotEmpty);
+    });
+  }
+
   test('liste', () {
     for (final path in [
       first,

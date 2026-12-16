@@ -28,14 +28,32 @@ class JournalStore {
 
   File _file(String path) => File(p.join(root.path, path));
 
+  /// `2026.md` et `2026/12.md` ne possèdent pas le dossier de même nom : il
+  /// contient les entrées de l'année ou du mois.
+  static String _suffix(String path) =>
+      _dateFolder.hasMatch(p.withoutExtension(path)) ? '-pj' : '';
+
   /// Dossier des pièces jointes : le chemin de l'entrée sans `.md`.
-  Directory _folder(String path) =>
-      Directory(p.join(root.path, p.withoutExtension(path)));
+  Directory _folder(String path) => Directory(
+    p.join(root.path, '${p.withoutExtension(path)}${_suffix(path)}'),
+  );
 
   void _checkRoot() {
     if (!root.existsSync()) {
       throw FileSystemException('Dossier du journal introuvable', root.path);
     }
+  }
+
+  /// Vrai si une entrée voisine a [folder] pour dossier de pièces jointes.
+  bool _isAttachments(String folder) {
+    final stem = folder.endsWith('-pj')
+        ? folder.substring(0, folder.length - 3)
+        : folder;
+    return [folder, stem].any(
+      (s) =>
+          _file('$s.md').existsSync() &&
+          _folder('$s.md').path == p.join(root.path, folder),
+    );
   }
 
   Iterable<String> listEntries() {
@@ -45,11 +63,7 @@ class JournalStore {
       for (final item in dir.listSync(followLinks: false)) {
         final name = p.basename(item.path);
         if (name.startsWith('.')) continue;
-        // `x/` à côté de `x.md` : ses pièces jointes. Les dossiers année et
-        // mois restent parcourus même à côté d'un `2026.md`.
-        if (item is Directory &&
-            (_dateFolder.hasMatch('$prefix$name') ||
-                !File('${item.path}.md').existsSync())) {
+        if (item is Directory && !_isAttachments('$prefix$name')) {
           walk(item, '$prefix$name/');
         }
         if (item is File && name.endsWith('.md')) found.add('$prefix$name');
@@ -252,7 +266,7 @@ class JournalStore {
     }
     final folder = _folder(path);
     if (folder.existsSync()) {
-      folder.renameSync(p.withoutExtension(target.path));
+      folder.renameSync('${p.withoutExtension(target.path)}${_suffix(path)}');
     }
   }
 }
