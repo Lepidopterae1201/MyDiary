@@ -22,6 +22,9 @@ String isoWithOffset(DateTime d) {
       '${minutes < 0 ? '-' : '+'}${two(abs ~/ 60)}:${two(abs % 60)}';
 }
 
+const conflictMessage =
+    'Le fichier a changé ailleurs : enregistré comme nouvelle entrée';
+
 /// Ouvre l'éditeur sur [path], ou sur une nouvelle entrée. Un brouillon
 /// existant est d'abord proposé ; repris, il remplace ce qui était demandé.
 /// Renvoie `null` si rien n'a été enregistré.
@@ -85,7 +88,7 @@ Future<SaveResult?> openEditor(
     ),
   );
   if (result != null && result.conflict) {
-    say('Le fichier a changé ailleurs : enregistré comme nouvelle entrée');
+    say(conflictMessage);
   }
   return result;
 }

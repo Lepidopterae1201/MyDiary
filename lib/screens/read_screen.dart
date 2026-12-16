@@ -98,6 +98,47 @@ class _ReadScreenState extends State<ReadScreen> {
     }
   }
 
+  /// [favorite] : l'état voulu, l'inverse de celui affiché.
+  Future<void> _setFavorite(bool favorite) async {
+    // Gardé jusqu'au rechargement : l'étoile affichée est alors à jour.
+    if (_busy) return;
+    _busy = true;
+    try {
+      final messenger = ScaffoldMessenger.of(context);
+      void say(String text) =>
+          messenger.showSnackBar(SnackBar(content: Text(text)));
+      SaveResult? result;
+      try {
+        final original = await widget.store.read(_path);
+        final entry = parseEntry(original);
+        if (entry.raw) {
+          say('Cette entrée est illisible : elle ne peut pas être modifiée.');
+        } else {
+          entry.favorite = favorite;
+          result = await widget.store.save(
+            entry: entry,
+            now: DateTime.now(),
+            path: _path,
+            original: original,
+          );
+          if (result.conflict) say(conflictMessage);
+        }
+      } catch (e) {
+        say('Enregistrement impossible : $e');
+      }
+      await widget.onChanged();
+      if (!mounted) return;
+      setState(() {
+        _path = result?.path ?? _path;
+        _loaded = _load();
+      });
+      // Un échec de lecture est déjà affiché par l'écran.
+      await _loaded.then((_) {}, onError: (_) {});
+    } finally {
+      _busy = false;
+    }
+  }
+
   Future<void> _delete() async {
     if (_busy) return;
     _busy = true;
@@ -160,12 +201,22 @@ class _ReadScreenState extends State<ReadScreen> {
                   icon: const BackButtonIcon(),
                 ),
                 actions: [
-                  if (data != null && !data.$1.raw)
+                  if (data != null && !data.$1.raw) ...[
+                    IconButton(
+                      tooltip: data.$1.favorite
+                          ? 'Retirer des favoris'
+                          : 'Ajouter aux favoris',
+                      onPressed: () => _setFavorite(!data.$1.favorite),
+                      icon: Icon(
+                        data.$1.favorite ? Icons.star : Icons.star_border,
+                      ),
+                    ),
                     IconButton(
                       tooltip: 'Modifier',
                       onPressed: _edit,
                       icon: const Icon(Icons.edit),
                     ),
+                  ],
                   IconButton(
                     tooltip: 'Supprimer',
                     onPressed: _delete,

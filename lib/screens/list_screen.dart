@@ -1,8 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../drafts.dart';
 import '../journal_index.dart';
 import '../journal_store.dart';
+import '../search.dart';
+import '../widgets.dart';
 import 'edit_screen.dart';
 import 'read_screen.dart';
 import 'setup_screen.dart';
@@ -56,6 +59,11 @@ class _ListScreenState extends State<ListScreen> {
   bool _synced = false;
   bool _opening = false;
 
+  /// Gardés ici : ils survivent à l'ouverture d'une entrée.
+  final _query = Query();
+  final _text = TextEditingController();
+  final _searchFocus = FocusNode();
+
   @override
   void initState() {
     super.initState();
@@ -66,6 +74,8 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _text.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -122,58 +132,222 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
+  void _clearText() {
+    _text.clear();
+    setState(() => _query.text = '');
+  }
+
+  void _clearAll() {
+    _text.clear();
+    setState(() {
+      _query
+        ..text = ''
+        ..person = null
+        ..tag = null
+        ..mood = null
+        ..favorites = false;
+    });
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('MyDiary')),
-    floatingActionButton: FloatingActionButton(
-      tooltip: 'Nouvelle entrée',
-      onPressed: _create,
-      child: const Icon(Icons.add),
-    ),
-    body: Column(
-      children: [
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [
-              TextButton(
-                onPressed: () => _sync(ask: true),
-                child: const Text('Réessayer'),
-              ),
-              TextButton(
-                onPressed: _choose,
-                child: const Text('Choisir un autre dossier'),
-              ),
-            ],
-          ),
-        Expanded(
-          child: StreamBuilder(
-            stream: _entries,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Center(child: Text('Index illisible.'));
-              }
-              final rows = snapshot.data;
-              if (rows == null || (rows.isEmpty && !_synced)) {
-                return const Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Chargement',
-                  ),
-                );
-              }
-              if (rows.isEmpty) {
-                return const Center(child: Text('Aucune entrée.'));
-              }
-              return ListView.builder(
-                itemCount: rows.length,
-                itemBuilder: (context, i) => _row(rows[i]),
-              );
-            },
-          ),
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+          _searchFocus.requestFocus,
+      const SingleActivator(LogicalKeyboardKey.escape): _clearText,
+    },
+    // Une portée : le focus perdu reste sous les raccourcis.
+    child: FocusScope(
+      autofocus: true,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('MyDiary')),
+        floatingActionButton: FloatingActionButton(
+          tooltip: 'Nouvelle entrée',
+          onPressed: _create,
+          child: const Icon(Icons.add),
         ),
-      ],
+        body: Column(
+          children: [
+            if (_error != null)
+              MaterialBanner(
+                content: Text(_error!),
+                actions: [
+                  TextButton(
+                    onPressed: () => _sync(ask: true),
+                    child: const Text('Réessayer'),
+                  ),
+                  TextButton(
+                    onPressed: _choose,
+                    child: const Text('Choisir un autre dossier'),
+                  ),
+                ],
+              ),
+            Expanded(
+              child: StreamBuilder(
+                stream: _entries,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Center(child: Text('Index illisible.'));
+                  }
+                  final rows = snapshot.data;
+                  if (rows == null || (rows.isEmpty && !_synced)) {
+                    return const Center(
+                      child: CircularProgressIndicator(
+                        semanticsLabel: 'Chargement',
+                      ),
+                    );
+                  }
+                  final found = _query.isEmpty
+                      ? rows
+                      : [
+                          for (final row in rows)
+                            if (matches(row, _query)) row,
+                        ];
+                  return Column(
+                    children: [
+                      if (rows.isNotEmpty || !_query.isEmpty) _search(rows),
+                      Expanded(
+                        child: found.isEmpty
+                            ? Center(
+                                child: Text(
+                                  rows.isEmpty
+                                      ? 'Aucune entrée.'
+                                      : 'Aucune entrée trouvée.',
+                                ),
+                              )
+                            : ListView.builder(
+                                itemCount: found.length,
+                                itemBuilder: (context, i) => _row(found[i]),
+                              ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     ),
   );
+
+  /// La recherche et les filtres ; les valeurs proposées viennent des lignes.
+  Widget _search(List<IndexedEntry> rows) {
+    // Une seule graphie par valeur, comme le filtre qui ignore les accents.
+    List<String> distinct(Iterable<String> values) =>
+        {for (final v in values) normalize(v): v}.values.toList()
+          ..sort((a, b) => normalize(a).compareTo(normalize(b)));
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          TextField(
+            key: const Key('recherche'),
+            controller: _text,
+            focusNode: _searchFocus,
+            decoration: const InputDecoration(
+              hintText: 'Rechercher',
+              prefixIcon: Icon(Icons.search),
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => _query.text = v),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              FilterChip(
+                label: const Text('Favoris'),
+                selected: _query.favorites,
+                onSelected: (v) => setState(() => _query.favorites = v),
+              ),
+              _filter(
+                'Personne',
+                distinct(rows.expand((r) => r.people)),
+                _query.person,
+                (v) => _query.person = v,
+                text: (v) => v,
+                avatar: (_) => personIcon,
+              ),
+              _filter(
+                'Étiquette',
+                distinct(rows.expand((r) => r.tags)),
+                _query.tag,
+                (v) => _query.tag = v,
+                text: (v) => '#$v',
+              ),
+              _filter(
+                'Humeur',
+                {for (final r in rows) ?r.mood}.toList()..sort(),
+                _query.mood,
+                (v) => _query.mood = v,
+                text: (v) => moodLabels[v - 1],
+                avatar: (v) => MoodFace(v, size: 18),
+              ),
+              if (!_query.isEmpty)
+                ActionChip(label: const Text('Effacer'), onPressed: _clearAll),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Pastille ouvrant le menu des valeurs ; rechoisir la valeur la retire.
+  Widget _filter<T extends Object>(
+    String label,
+    List<T> values,
+    T? selected,
+    ValueSetter<T?> set, {
+    required String Function(T) text,
+    Widget Function(T)? avatar,
+  }) {
+    if (values.isEmpty && selected == null) return const SizedBox.shrink();
+    return Builder(
+      builder: (context) => FilterChip(
+        avatar: selected == null ? null : avatar?.call(selected),
+        // La coche masquerait l'icône ; le libellé change déjà.
+        showCheckmark: avatar == null,
+        label: Text(selected == null ? label : text(selected)),
+        tooltip: 'Filtrer par ${label.toLowerCase()}',
+        selected: selected != null,
+        onSelected: (_) async {
+          final box = context.findRenderObject()! as RenderBox;
+          final overlay =
+              Navigator.of(context).overlay!.context.findRenderObject()!
+                  as RenderBox;
+          final at = box.localToGlobal(
+            box.size.bottomLeft(Offset.zero),
+            ancestor: overlay,
+          );
+          final picked = await showMenu<T>(
+            context: context,
+            position: RelativeRect.fromSize(at & Size.zero, overlay.size),
+            items: [
+              for (final v in values)
+                CheckedPopupMenuItem(
+                  value: v,
+                  checked: v == selected,
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      ?avatar?.call(v),
+                      Flexible(child: Text(text(v))),
+                    ],
+                  ),
+                ),
+            ],
+          );
+          if (picked != null && mounted) {
+            setState(() => set(picked == selected ? null : picked));
+          }
+        },
+      ),
+    );
+  }
 
   Widget _row(IndexedEntry row) {
     final date = formatDate(row.date);
@@ -184,6 +358,9 @@ class _ListScreenState extends State<ListScreen> {
         semanticsLabel: mood == null ? date : '$date, humeur $mood sur 5',
       ),
       subtitle: Text(row.excerpt, maxLines: 2, overflow: TextOverflow.ellipsis),
+      trailing: row.favorite
+          ? const Icon(Icons.star, semanticLabel: 'Favori')
+          : null,
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ReadScreen(

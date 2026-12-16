@@ -45,6 +45,23 @@ class SyncStore extends JournalStore {
       File(p.join(root.path, path)).readAsStringSync();
 }
 
+/// Le fichier change ailleurs juste après la lecture qui précède l'écriture.
+class RacingStore extends SyncStore {
+  RacingStore(super.root);
+
+  bool race = false;
+
+  @override
+  Future<String> read(String path) async {
+    final text = await super.read(path);
+    if (race) {
+      race = false;
+      File(p.join(root.path, path)).writeAsStringSync('Autre version');
+    }
+    return text;
+  }
+}
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -64,7 +81,11 @@ void main() {
     ..createSync(recursive: true)
     ..writeAsStringSync(text);
 
-  Future<void> start(WidgetTester tester, {String? folder}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    String? folder,
+    JournalStore Function(Directory) openStore = SyncStore.new,
+  }) async {
     // Créé ici : hors de la zone du test, sa file d'attente n'avance pas.
     index = JournalIndex(NativeDatabase.memory());
     await tester.pumpWidget(
@@ -73,7 +94,7 @@ void main() {
         index: index,
         drafts: Drafts(File(p.join(tmp.path, 'brouillon.json'))),
         folder: folder,
-        openStore: SyncStore.new,
+        openStore: openStore,
       ),
     );
     await tester.pumpAndSettle();
@@ -593,6 +614,230 @@ void main() {
     await tap(tester, find.byTooltip('Enregistrer'));
     expect(entries(), hasLength(1));
     expect(draftFile().existsSync(), isFalse);
+    await stop(tester);
+  });
+
+  void writeTwo() {
+    write('2026/12/a.md', entry);
+    write(
+      '2026/12/b.md',
+      '---\ndate: 2026-12-15T08:00:00+05:00\nfavori: true\n'
+          'etiquettes: [sport]\npersonnes: [Alex]\n---\nUne course à vélo.\n',
+    );
+  }
+
+  final search = find.byKey(const Key('recherche'));
+  final first = find.textContaining('belle journée');
+  final second = find.textContaining('course');
+
+  String searchText(WidgetTester tester) =>
+      tester.widget<TextField>(search).controller!.text;
+
+  bool searchFocused(WidgetTester tester) => tester
+      .widget<EditableText>(
+        find.descendant(of: search, matching: find.byType(EditableText)),
+      )
+      .focusNode
+      .hasFocus;
+
+  Future<void> ctrlF(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('la saisie filtre la liste', (tester) async {
+    writeTwo();
+    await start(tester, folder: root.path);
+    // Seul le favori porte une étoile dans la liste.
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Une course à vélo.'),
+        matching: find.byIcon(Icons.star),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.star), findsOneWidget);
+
+    await tester.enterText(search, 'VELO');
+    await tester.pumpAndSettle();
+    expect(second, findsOneWidget);
+    expect(first, findsNothing);
+
+    // La recherche survit à l'ouverture d'une entrée.
+    await tap(tester, second);
+    await tap(tester, find.byTooltip('Retour'));
+    expect(searchText(tester), 'VELO');
+    expect(first, findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('Ctrl+F donne le focus à la recherche, Échap l\'efface', (
+    tester,
+  ) async {
+    writeTwo();
+    await start(tester, folder: root.path);
+    expect(searchFocused(tester), isFalse);
+    await ctrlF(tester);
+    expect(searchFocused(tester), isTrue);
+    await tester.enterText(search, 'vélo');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(searchText(tester), isEmpty);
+    expect(first, findsOneWidget);
+
+    // Le focus perdu reste sous les raccourcis.
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    await ctrlF(tester);
+    expect(searchFocused(tester), isTrue);
+    await stop(tester);
+  });
+
+  testWidgets('filtre personne puis Effacer', (tester) async {
+    writeTwo();
+    await start(tester, folder: root.path);
+    expect(find.text('Effacer'), findsNothing);
+    await tap(tester, find.widgetWithText(FilterChip, 'Personne'));
+    await tap(tester, find.text('Sam'));
+
+    expect(first, findsOneWidget);
+    expect(second, findsNothing);
+    // La pastille : une icône et le prénom.
+    expect(
+      find.descendant(
+        of: find.widgetWithText(FilterChip, 'Sam'),
+        matching: find.byIcon(Icons.person_outline),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.enterText(search, 'belle');
+    await tap(tester, find.text('Effacer'));
+    expect(searchText(tester), isEmpty);
+    expect(second, findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'Personne'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('filtres étiquette, humeur et favoris', (tester) async {
+    writeTwo();
+    await start(tester, folder: root.path);
+    for (final (filter, value) in [
+      ('Étiquette', '#travail'),
+      ('Humeur', 'Belle journée'),
+    ]) {
+      await tap(tester, find.widgetWithText(FilterChip, filter));
+      await tap(tester, find.text(value));
+      expect(first, findsWidgets, reason: filter);
+      expect(second, findsNothing, reason: filter);
+      await tap(tester, find.text('Effacer'));
+    }
+    await tap(tester, find.widgetWithText(FilterChip, 'Favoris'));
+    expect(second, findsOneWidget);
+    expect(find.text('Une belle journée.'), findsNothing);
+
+    // Re-choisir la valeur d'un filtre le retire.
+    await tap(tester, find.widgetWithText(FilterChip, 'Favoris'));
+    await tap(tester, find.widgetWithText(FilterChip, 'Personne'));
+    await tap(tester, find.text('Sam'));
+    await tap(tester, find.widgetWithText(FilterChip, 'Sam'));
+    await tap(tester, find.widgetWithText(CheckedPopupMenuItem<String>, 'Sam'));
+    expect(second, findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('aucun résultat : « Aucune entrée trouvée. »', (tester) async {
+    writeTwo();
+    await start(tester, folder: root.path);
+    await tester.enterText(search, 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.text('Aucune entrée trouvée.'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('l\'étoile écrit favori: true et garde les champs inconnus', (
+    tester,
+  ) async {
+    write(
+      '2026/12/a.md',
+      '---\ndate: 2026-12-16T21:30:45+05:00\nmeteo: pluie\n---\nTexte\n',
+    );
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+    // Deux appuis : le second est ignoré tant que le premier écrit.
+    await tester.tap(find.byTooltip('Ajouter aux favoris'));
+    await tester.tap(find.byTooltip('Ajouter aux favoris'));
+    await settle(tester);
+
+    var text = entries().single.readAsStringSync();
+    expect(text, contains('favori: true\n'));
+    expect(parseEntry(text).extra, {'meteo': 'pluie'});
+    expect(parseEntry(text).date, '2026-12-16T21:30:45+05:00');
+    expect(parseEntry(text).body, 'Texte\n');
+    await tap(tester, find.byTooltip('Retour'));
+    // La liste est resynchronisée.
+    expect(find.byIcon(Icons.star), findsOneWidget);
+
+    await tap(tester, find.byType(ListTile));
+    await tap(tester, find.byTooltip('Retirer des favoris'));
+    text = entries().single.readAsStringSync();
+    expect(text, isNot(contains('favori')));
+    expect(parseEntry(text).extra, {'meteo': 'pluie'});
+    expect(find.byTooltip('Ajouter aux favoris'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('fichier changé entre-temps : message, rien d\'écrasé', (
+    tester,
+  ) async {
+    write('2026/12/a.md', entry);
+    late RacingStore store;
+    await start(
+      tester,
+      folder: root.path,
+      openStore: (dir) => store = RacingStore(dir),
+    );
+    await tap(tester, find.byType(ListTile));
+    store.race = true;
+    await tap(tester, find.byTooltip('Ajouter aux favoris'));
+
+    expect(
+      find.text(
+        'Le fichier a changé ailleurs : enregistré comme nouvelle entrée',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      File(p.join(root.path, '2026/12/a.md')).readAsStringSync(),
+      'Autre version',
+    );
+    expect(entries(), hasLength(2));
+    // L'écran suit la copie, qui porte l'étoile.
+    expect(find.byTooltip('Retirer des favoris'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('échec de l\'étoile : message, fichier intact', (tester) async {
+    write('2026/12/a.md', entry);
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+    File(p.join(root.path, '2026/12/a.md')).deleteSync();
+    await tap(tester, find.byTooltip('Ajouter aux favoris'));
+
+    expect(find.textContaining('Enregistrement impossible'), findsOneWidget);
+    expect(entries(), isEmpty);
+    await stop(tester);
+  });
+
+  testWidgets('pas d\'étoile sur une entrée raw', (tester) async {
+    write('2026/12/a.md', '---\nhumeur: 9\n---\nbrut\n');
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+    expect(find.byTooltip('Ajouter aux favoris'), findsNothing);
+    expect(find.byTooltip('Retirer des favoris'), findsNothing);
     await stop(tester);
   });
 }
