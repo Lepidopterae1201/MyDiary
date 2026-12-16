@@ -149,8 +149,12 @@ void main() {
         .toList();
     expect(providers.whereType<NetworkImage>(), isEmpty);
     expect(providers, hasLength(1));
+    // Décodée à la largeur de l'écran en pixels, pas à celle de la photo.
+    final resized = providers.single as ResizeImage;
+    expect(resized.width, tester.view.physicalSize.width.round());
+    expect(resized.allowUpscaling, isFalse);
     expect(
-      (providers.single as FileImage).file.path,
+      (resized.imageProvider as FileImage).file.path,
       endsWith('2026/12/a/ok é.png'),
     );
     await stop(tester);

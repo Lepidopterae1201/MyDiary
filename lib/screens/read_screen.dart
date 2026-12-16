@@ -217,6 +217,11 @@ class _ReadScreenState extends State<ReadScreen> {
             if (file == null) return missing;
             return Image.file(
               file,
+              // Une photo en pleine taille peut saturer la mémoire.
+              cacheWidth:
+                  (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .round(),
               semanticLabel: alt,
               errorBuilder: (_, _, _) => missing,
             );

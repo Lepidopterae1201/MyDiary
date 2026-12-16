@@ -262,6 +262,39 @@ void main() {
     await expectLater(store.delete(first), throwsA(isA<FileSystemException>()));
   });
 
+  test('liste : pas les dossiers de pièces jointes', () async {
+    final a = await store.save(
+      entry: entry('un'),
+      now: now,
+      attachments: [source('notes.md', 'jointe')],
+    );
+    // Un résumé nommé comme l'année ou le mois ne cache pas leurs entrées.
+    file('2026.md').writeAsStringSync('année');
+    file('2026/12.md').writeAsStringSync('mois');
+    expect(store.listEntries(), ['2026.md', '2026/12.md', a.path]);
+  });
+
+  test('.nomedia avec les pièces jointes seulement, jamais écrasé', () async {
+    await store.save(entry: entry('un'), now: now);
+    expect(file('.nomedia').existsSync(), isFalse);
+    final att = [source('a.jpg', 'A')];
+    await store.save(entry: entry('deux'), now: now, attachments: att);
+    expect(file('.nomedia').readAsStringSync(), '');
+    file('.nomedia').writeAsStringSync('à moi');
+    await store.save(entry: entry('trois'), now: now, attachments: att);
+    expect(file('.nomedia').readAsStringSync(), 'à moi');
+  });
+
+  test('.nomedia impossible à créer : enregistrement quand même', () async {
+    Directory('${root.path}/.nomedia').createSync();
+    final r = await store.save(
+      entry: entry('un'),
+      now: now,
+      attachments: [source('a.jpg', 'A')],
+    );
+    expect(store.attachmentsOf(r.path), hasLength(1));
+  });
+
   test('liste', () {
     for (final path in [
       first,

@@ -18,6 +18,8 @@ const _images = {
   '.heif',
 };
 
+final _dateFolder = RegExp(r'^\d{4}(/\d{2})?$');
+
 /// Seul code qui écrit dans le journal. Les chemins sont relatifs à [root].
 class JournalStore {
   JournalStore(this.root);
@@ -43,7 +45,13 @@ class JournalStore {
       for (final item in dir.listSync(followLinks: false)) {
         final name = p.basename(item.path);
         if (name.startsWith('.')) continue;
-        if (item is Directory) walk(item, '$prefix$name/');
+        // `x/` à côté de `x.md` : ses pièces jointes. Les dossiers année et
+        // mois restent parcourus même à côté d'un `2026.md`.
+        if (item is Directory &&
+            (_dateFolder.hasMatch('$prefix$name') ||
+                !File('${item.path}.md').existsSync())) {
+          walk(item, '$prefix$name/');
+        }
         if (item is File && name.endsWith('.md')) found.add('$prefix$name');
       }
     }
@@ -186,9 +194,19 @@ class JournalStore {
     return (path: path, conflict: conflict);
   }
 
+  /// Cache les photos jointes à la galerie Android.
+  void _hideFromGallery() {
+    try {
+      File(p.join(root.path, '.nomedia')).createSync(exclusive: true);
+    } on FileSystemException {
+      // Déjà là, ou impossible : l'enregistrement compte plus.
+    }
+  }
+
   /// Copie les pièces jointes et renvoie le texte suivi de leurs liens.
   Future<String> _attach(String body, String path, List<File> sources) async {
     if (sources.isEmpty) return body;
+    _hideFromGallery();
     final dir = _folder(path)..createSync();
     final links = StringBuffer();
     for (final source in sources) {
