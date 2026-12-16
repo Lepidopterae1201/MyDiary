@@ -37,6 +37,21 @@ void main() {
     expect(normalize('été'), 'ete');
   });
 
+  test('apostrophes typographiques et droite confondues', () async {
+    memory();
+    write('a.md', 'l’été');
+    write('b.md', "l'hiver");
+    expect(normalize('’‘ʼ'), "'''");
+    expect(await found(Query(text: "l'ete")), ['a.md']);
+    expect(await found(Query(text: 'l’hiver')), ['b.md']);
+  });
+
+  test('filtres personne et étiquette sans casse ni accents', () async {
+    memory();
+    write('a.md', '---\netiquettes: ["Évasion"]\npersonnes: ["Zoé"]\n---\nx');
+    expect(await found(Query(person: 'zoe', tag: 'evasion')), ['a.md']);
+  });
+
   test('« colat » trouve « chocolat », sans casse ni accents', () async {
     memory();
     write('a.md', 'Un CHOCOLÂT chaud');

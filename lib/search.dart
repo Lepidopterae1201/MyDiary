@@ -22,6 +22,7 @@ const _accents = {
   'z': 'źżž',
   'oe': 'œ',
   'ae': 'æ',
+  "'": '’‘ʼ',
 };
 
 final _plain = {
@@ -32,7 +33,7 @@ final _plain = {
 /// Diacritiques combinants des textes décomposés (NFD).
 final _combining = RegExp('[̀-ͯ]');
 
-/// Minuscules, sans accents latins.
+/// Minuscules, sans accents latins, apostrophe droite.
 String normalize(String s) {
   final out = StringBuffer();
   for (final rune in s.toLowerCase().replaceAll(_combining, '').runes) {
@@ -66,8 +67,9 @@ class Query {
 
 /// Comparaison en Dart : `%`, `_` et `\` sont cherchés tels quels.
 bool matches(IndexedEntry row, Query q) =>
-    (q.person == null || row.people.contains(q.person)) &&
-    (q.tag == null || row.tags.contains(q.tag)) &&
+    (q.person == null ||
+        row.people.map(normalize).contains(normalize(q.person!))) &&
+    (q.tag == null || row.tags.map(normalize).contains(normalize(q.tag!))) &&
     (q.mood == null || row.mood == q.mood) &&
     (!q.favorites || row.favorite) &&
     normalize(q.text).split(RegExp(r'\s+')).every(row.search.contains);
