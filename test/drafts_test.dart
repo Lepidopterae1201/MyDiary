@@ -36,6 +36,7 @@ void main() {
             },
           },
           raw: true,
+          favorite: true,
         ),
         path: '2026/12/x.md',
         original: 'avant\n',
@@ -55,6 +56,7 @@ void main() {
       },
     });
     expect(d.entry.raw, isTrue);
+    expect(d.entry.favorite, isTrue);
     expect(d.path, '2026/12/x.md');
     expect(d.original, 'avant\n');
     expect(d.attachments, ['/tmp/a b.jpg']);
@@ -63,6 +65,15 @@ void main() {
     expect(await drafts.read(), isNull);
     expect(names(), isEmpty);
     await drafts.clear();
+  });
+
+  test('brouillon de l\'étape 1, sans favori : repris', () async {
+    file.writeAsStringSync(
+      '{"date":"","mood":null,"tags":[],"people":[],"body":"x",'
+      '"extra":{},"raw":false,"path":null,"original":null,"attachments":[]}',
+    );
+    final d = (await drafts.read())!;
+    expect((d.entry.body, d.entry.favorite), ('x', false));
   });
 
   test(

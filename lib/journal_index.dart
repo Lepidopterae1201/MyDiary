@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'entry.dart';
 import 'journal_store.dart';
+import 'search.dart';
 
 part 'journal_index.g.dart';
 
@@ -39,6 +40,10 @@ class IndexedEntries extends Table {
   TextColumn get people => text().map(const StringsConverter())();
   TextColumn get excerpt => text()();
 
+  /// Texte, étiquettes et personnes, passés par [normalize].
+  TextColumn get search => text()();
+  BoolColumn get favorite => boolean()();
+
   @override
   Set<Column> get primaryKey => {path};
 }
@@ -58,7 +63,16 @@ class JournalIndex extends _$JournalIndex {
       );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  /// L'index se reconstruit : au changement de schéma, la table repart vide.
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      await m.deleteTable(indexedEntries.actualTableName);
+      await m.createTable(indexedEntries);
+    },
+  );
 
   Future<void> _last = Future.value();
 
@@ -106,6 +120,12 @@ class JournalIndex extends _$JournalIndex {
               ? unreadableExcerpt
               // Par runes : ne pas couper un emoji en deux.
               : String.fromCharCodes(entry.body.trim().runes.take(200)),
+          search: entry == null
+              ? ''
+              : normalize(
+                  [entry.body, ...entry.tags, ...entry.people].join('\n'),
+                ),
+          favorite: entry?.favorite ?? false,
         ),
       );
     }

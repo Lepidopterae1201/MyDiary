@@ -340,4 +340,12 @@ void main() {
     }
     expect(store.listEntries(), [first, '2026/12/x.sync-conflict-1.md']);
   });
+
+  test('favori conservé à l\'enregistrement', () async {
+    final saved = await store.save(
+      entry: Entry(date: '', body: 'x', favorite: true),
+      now: DateTime(2026, 12, 17),
+    );
+    expect(parseEntry(await store.read(saved.path)).favorite, isTrue);
+  });
 }

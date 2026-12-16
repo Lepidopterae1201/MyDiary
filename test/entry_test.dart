@@ -22,6 +22,25 @@ void main() {
     expect((again.date, again.body), (e.date, e.body));
     expect(again.extra, e.extra);
   });
+  test('aller-retour favori', () {
+    const src = '---\nhumeur: 3\nfavori: true\n---\nx';
+    final e = parseEntry(src);
+    expect((e.favorite, e.raw), (true, false));
+    expect(e.extra, isEmpty);
+    expect(serializeEntry(e), src);
+    e.favorite = false;
+    expect(serializeEntry(e), '---\nhumeur: 3\n---\nx');
+    expect(parseEntry('---\nfavori: false\n---\n').favorite, false);
+    expect(parseEntry('sans en-tête').favorite, false);
+  });
+  test('favori: oui → raw', () {
+    for (final value in ['oui', '1', '"true"']) {
+      final src = '---\nfavori: $value\n---\nx';
+      final e = parseEntry(src);
+      expect((e.raw, e.favorite), (true, false), reason: value);
+      expect(serializeEntry(e), src, reason: value);
+    }
+  });
   test('en-tête cassé, absent, BOM, CRLF', () {
     final broken = parseEntry('---\netiquettes: [\n---\nx');
     expect((broken.raw, broken.body), (true, '---\netiquettes: [\n---\nx'));

@@ -11,6 +11,7 @@ class Entry {
     this.body = '',
     Map<String, Object?>? extra,
     this.raw = false,
+    this.favorite = false,
   }) : tags = tags ?? [],
        people = people ?? [],
        extra = extra ?? {};
@@ -18,6 +19,7 @@ class Entry {
   /// ISO 8601 avec décalage, ou vide : `DateTime` perdrait le décalage.
   String date;
   int? mood;
+  bool favorite;
   List<String> tags;
   List<String> people;
   String body;
@@ -58,6 +60,7 @@ Entry parseEntry(String text) {
         jsonDecode(jsonEncode(root.value ?? {})) as Map<String, dynamic>;
     final date = map.remove('date') as String? ?? '';
     final mood = map.remove('humeur') as int?;
+    final favorite = map.remove('favori') as bool? ?? false;
     if (date.isNotEmpty && DateTime.tryParse(date) == null) return rawEntry;
     if (mood != null && (mood < 1 || mood > 5)) return rawEntry;
     List<String> strings(String key) =>
@@ -71,6 +74,7 @@ Entry parseEntry(String text) {
     return Entry(
       date: date,
       mood: mood,
+      favorite: favorite,
       tags: tags,
       people: people,
       extra: map,
@@ -88,6 +92,7 @@ String serializeEntry(Entry e) {
   final out = StringBuffer('---\n');
   if (e.date.isNotEmpty) out.writeln('date: ${e.date}');
   if (e.mood != null) out.writeln('humeur: ${e.mood}');
+  if (e.favorite) out.writeln('favori: true');
   if (e.tags.isNotEmpty) out.writeln('etiquettes: ${jsonEncode(e.tags)}');
   if (e.people.isNotEmpty) out.writeln('personnes: ${jsonEncode(e.people)}');
   for (final MapEntry(:key, :value) in e.extra.entries) {

@@ -174,6 +174,7 @@ class JournalStore {
         Entry(
           date: entry.date,
           mood: entry.mood,
+          favorite: entry.favorite,
           tags: entry.tags,
           people: entry.people,
           extra: entry.extra,

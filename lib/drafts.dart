@@ -41,6 +41,7 @@ class Drafts {
     final text = jsonEncode({
       'date': e.date,
       'mood': e.mood,
+      'favorite': e.favorite,
       'tags': e.tags,
       'people': e.people,
       'body': e.body,
@@ -75,6 +76,8 @@ class Drafts {
         Entry(
           date: json['date'] as String,
           mood: json['mood'] as int?,
+          // Absent des brouillons de l'étape 1.
+          favorite: json['favorite'] as bool? ?? false,
           tags: List<String>.from(json['tags'] as List),
           people: List<String>.from(json['people'] as List),
           body: json['body'] as String,

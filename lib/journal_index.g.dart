@@ -83,6 +83,29 @@ class $IndexedEntriesTable extends IndexedEntries
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _searchMeta = const VerificationMeta('search');
+  @override
+  late final GeneratedColumn<String> search = GeneratedColumn<String>(
+    'search',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _favoriteMeta = const VerificationMeta(
+    'favorite',
+  );
+  @override
+  late final GeneratedColumn<bool> favorite = GeneratedColumn<bool>(
+    'favorite',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("favorite" IN (0, 1))',
+    ),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     path,
@@ -93,6 +116,8 @@ class $IndexedEntriesTable extends IndexedEntries
     tags,
     people,
     excerpt,
+    search,
+    favorite,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -152,6 +177,22 @@ class $IndexedEntriesTable extends IndexedEntries
     } else if (isInserting) {
       context.missing(_excerptMeta);
     }
+    if (data.containsKey('search')) {
+      context.handle(
+        _searchMeta,
+        search.isAcceptableOrUnknown(data['search']!, _searchMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_searchMeta);
+    }
+    if (data.containsKey('favorite')) {
+      context.handle(
+        _favoriteMeta,
+        favorite.isAcceptableOrUnknown(data['favorite']!, _favoriteMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_favoriteMeta);
+    }
     return context;
   }
 
@@ -197,6 +238,14 @@ class $IndexedEntriesTable extends IndexedEntries
         DriftSqlType.string,
         data['${effectivePrefix}excerpt'],
       )!,
+      search: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}search'],
+      )!,
+      favorite: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}favorite'],
+      )!,
     );
   }
 
@@ -224,6 +273,10 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
   final List<String> tags;
   final List<String> people;
   final String excerpt;
+
+  /// Texte, étiquettes et personnes, passés par [normalize].
+  final String search;
+  final bool favorite;
   const IndexedEntry({
     required this.path,
     required this.mtime,
@@ -233,6 +286,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
     required this.tags,
     required this.people,
     required this.excerpt,
+    required this.search,
+    required this.favorite,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -255,6 +310,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
       );
     }
     map['excerpt'] = Variable<String>(excerpt);
+    map['search'] = Variable<String>(search);
+    map['favorite'] = Variable<bool>(favorite);
     return map;
   }
 
@@ -268,6 +325,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
       tags: Value(tags),
       people: Value(people),
       excerpt: Value(excerpt),
+      search: Value(search),
+      favorite: Value(favorite),
     );
   }
 
@@ -285,6 +344,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
       tags: serializer.fromJson<List<String>>(json['tags']),
       people: serializer.fromJson<List<String>>(json['people']),
       excerpt: serializer.fromJson<String>(json['excerpt']),
+      search: serializer.fromJson<String>(json['search']),
+      favorite: serializer.fromJson<bool>(json['favorite']),
     );
   }
   @override
@@ -299,6 +360,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
       'tags': serializer.toJson<List<String>>(tags),
       'people': serializer.toJson<List<String>>(people),
       'excerpt': serializer.toJson<String>(excerpt),
+      'search': serializer.toJson<String>(search),
+      'favorite': serializer.toJson<bool>(favorite),
     };
   }
 
@@ -311,6 +374,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
     List<String>? tags,
     List<String>? people,
     String? excerpt,
+    String? search,
+    bool? favorite,
   }) => IndexedEntry(
     path: path ?? this.path,
     mtime: mtime ?? this.mtime,
@@ -320,6 +385,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
     tags: tags ?? this.tags,
     people: people ?? this.people,
     excerpt: excerpt ?? this.excerpt,
+    search: search ?? this.search,
+    favorite: favorite ?? this.favorite,
   );
   IndexedEntry copyWithCompanion(IndexedEntriesCompanion data) {
     return IndexedEntry(
@@ -331,6 +398,8 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
       tags: data.tags.present ? data.tags.value : this.tags,
       people: data.people.present ? data.people.value : this.people,
       excerpt: data.excerpt.present ? data.excerpt.value : this.excerpt,
+      search: data.search.present ? data.search.value : this.search,
+      favorite: data.favorite.present ? data.favorite.value : this.favorite,
     );
   }
 
@@ -344,14 +413,26 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
           ..write('mood: $mood, ')
           ..write('tags: $tags, ')
           ..write('people: $people, ')
-          ..write('excerpt: $excerpt')
+          ..write('excerpt: $excerpt, ')
+          ..write('search: $search, ')
+          ..write('favorite: $favorite')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(path, mtime, size, date, mood, tags, people, excerpt);
+  int get hashCode => Object.hash(
+    path,
+    mtime,
+    size,
+    date,
+    mood,
+    tags,
+    people,
+    excerpt,
+    search,
+    favorite,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -363,7 +444,9 @@ class IndexedEntry extends DataClass implements Insertable<IndexedEntry> {
           other.mood == this.mood &&
           other.tags == this.tags &&
           other.people == this.people &&
-          other.excerpt == this.excerpt);
+          other.excerpt == this.excerpt &&
+          other.search == this.search &&
+          other.favorite == this.favorite);
 }
 
 class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
@@ -375,6 +458,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
   final Value<List<String>> tags;
   final Value<List<String>> people;
   final Value<String> excerpt;
+  final Value<String> search;
+  final Value<bool> favorite;
   final Value<int> rowid;
   const IndexedEntriesCompanion({
     this.path = const Value.absent(),
@@ -385,6 +470,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
     this.tags = const Value.absent(),
     this.people = const Value.absent(),
     this.excerpt = const Value.absent(),
+    this.search = const Value.absent(),
+    this.favorite = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   IndexedEntriesCompanion.insert({
@@ -396,6 +483,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
     required List<String> tags,
     required List<String> people,
     required String excerpt,
+    required String search,
+    required bool favorite,
     this.rowid = const Value.absent(),
   }) : path = Value(path),
        mtime = Value(mtime),
@@ -403,7 +492,9 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
        date = Value(date),
        tags = Value(tags),
        people = Value(people),
-       excerpt = Value(excerpt);
+       excerpt = Value(excerpt),
+       search = Value(search),
+       favorite = Value(favorite);
   static Insertable<IndexedEntry> custom({
     Expression<String>? path,
     Expression<int>? mtime,
@@ -413,6 +504,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
     Expression<String>? tags,
     Expression<String>? people,
     Expression<String>? excerpt,
+    Expression<String>? search,
+    Expression<bool>? favorite,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -424,6 +517,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
       if (tags != null) 'tags': tags,
       if (people != null) 'people': people,
       if (excerpt != null) 'excerpt': excerpt,
+      if (search != null) 'search': search,
+      if (favorite != null) 'favorite': favorite,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -437,6 +532,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
     Value<List<String>>? tags,
     Value<List<String>>? people,
     Value<String>? excerpt,
+    Value<String>? search,
+    Value<bool>? favorite,
     Value<int>? rowid,
   }) {
     return IndexedEntriesCompanion(
@@ -448,6 +545,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
       tags: tags ?? this.tags,
       people: people ?? this.people,
       excerpt: excerpt ?? this.excerpt,
+      search: search ?? this.search,
+      favorite: favorite ?? this.favorite,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -483,6 +582,12 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
     if (excerpt.present) {
       map['excerpt'] = Variable<String>(excerpt.value);
     }
+    if (search.present) {
+      map['search'] = Variable<String>(search.value);
+    }
+    if (favorite.present) {
+      map['favorite'] = Variable<bool>(favorite.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -500,6 +605,8 @@ class IndexedEntriesCompanion extends UpdateCompanion<IndexedEntry> {
           ..write('tags: $tags, ')
           ..write('people: $people, ')
           ..write('excerpt: $excerpt, ')
+          ..write('search: $search, ')
+          ..write('favorite: $favorite, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -527,6 +634,8 @@ typedef $$IndexedEntriesTableCreateCompanionBuilder =
       required List<String> tags,
       required List<String> people,
       required String excerpt,
+      required String search,
+      required bool favorite,
       Value<int> rowid,
     });
 typedef $$IndexedEntriesTableUpdateCompanionBuilder =
@@ -539,6 +648,8 @@ typedef $$IndexedEntriesTableUpdateCompanionBuilder =
       Value<List<String>> tags,
       Value<List<String>> people,
       Value<String> excerpt,
+      Value<String> search,
+      Value<bool> favorite,
       Value<int> rowid,
     });
 
@@ -592,6 +703,16 @@ class $$IndexedEntriesTableFilterComposer
     column: $table.excerpt,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<String> get search => $composableBuilder(
+    column: $table.search,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get favorite => $composableBuilder(
+    column: $table.favorite,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$IndexedEntriesTableOrderingComposer
@@ -642,6 +763,16 @@ class $$IndexedEntriesTableOrderingComposer
     column: $table.excerpt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get search => $composableBuilder(
+    column: $table.search,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get favorite => $composableBuilder(
+    column: $table.favorite,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$IndexedEntriesTableAnnotationComposer
@@ -676,6 +807,12 @@ class $$IndexedEntriesTableAnnotationComposer
 
   GeneratedColumn<String> get excerpt =>
       $composableBuilder(column: $table.excerpt, builder: (column) => column);
+
+  GeneratedColumn<String> get search =>
+      $composableBuilder(column: $table.search, builder: (column) => column);
+
+  GeneratedColumn<bool> get favorite =>
+      $composableBuilder(column: $table.favorite, builder: (column) => column);
 }
 
 class $$IndexedEntriesTableTableManager
@@ -719,6 +856,8 @@ class $$IndexedEntriesTableTableManager
                 Value<List<String>> tags = const Value.absent(),
                 Value<List<String>> people = const Value.absent(),
                 Value<String> excerpt = const Value.absent(),
+                Value<String> search = const Value.absent(),
+                Value<bool> favorite = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => IndexedEntriesCompanion(
                 path: path,
@@ -729,6 +868,8 @@ class $$IndexedEntriesTableTableManager
                 tags: tags,
                 people: people,
                 excerpt: excerpt,
+                search: search,
+                favorite: favorite,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -741,6 +882,8 @@ class $$IndexedEntriesTableTableManager
                 required List<String> tags,
                 required List<String> people,
                 required String excerpt,
+                required String search,
+                required bool favorite,
                 Value<int> rowid = const Value.absent(),
               }) => IndexedEntriesCompanion.insert(
                 path: path,
@@ -751,6 +894,8 @@ class $$IndexedEntriesTableTableManager
                 tags: tags,
                 people: people,
                 excerpt: excerpt,
+                search: search,
+                favorite: favorite,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
