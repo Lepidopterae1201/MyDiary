@@ -27,7 +27,7 @@ void main() {
     expect((broken.raw, broken.body), (true, '---\netiquettes: [\n---\nx'));
     final plain = parseEntry('juste du texte');
     expect((plain.body, plain.raw, plain.date), ('juste du texte', false, ''));
-    expect(parseEntry('﻿---\r\nhumeur: 2\r\n---\r\nx').mood, 2);
+    expect(parseEntry('\uFEFF---\r\nhumeur: 2\r\n---\r\nx').mood, 2);
   });
   test('valeur fausse ou en-tête illisible : texte brut réécrit intact', () {
     for (final header in [
@@ -41,7 +41,7 @@ void main() {
       'x: .nan',
       'x: {1: 2}',
     ]) {
-      final src = '﻿---\r\n$header\r\n---\r\nx';
+      final src = '\uFEFF---\r\n$header\r\n---\r\nx';
       final e = parseEntry(src);
       expect(e.raw, true, reason: header);
       expect(serializeEntry(e), src, reason: header);
@@ -60,5 +60,45 @@ void main() {
     });
     final rule = Entry(date: '', body: '---\nhumeur: 9\n---\n');
     expect(parseEntry(serializeEntry(rule)).body, rule.body);
+  });
+  test('nombre inconnu dont le texte changerait : brut', () {
+    for (final header in [
+      'code: 007',
+      'version: 1.10',
+      'tel: +33612345678',
+      'id: 12345678901234567890',
+      'c: 0x1A',
+      'n: {a: [1, 007]}',
+      'etiquettes: [007]',
+    ]) {
+      final src = '---\n$header\n---\nx';
+      final e = parseEntry(src);
+      expect(e.raw, true, reason: header);
+      expect(serializeEntry(e), src, reason: header);
+    }
+    final safe = parseEntry('---\nn: 7 # sept\nf: [1.5, -2]\ns: "007"\n---\n');
+    expect(safe.raw, false);
+    expect(safe.extra, {
+      'n': 7,
+      'f': [1.5, -2],
+      's': '007',
+    });
+  });
+  test('clés ressemblant à un booléen ou à null', () {
+    const keys = ['true', 'True', 'false', 'FALSE', 'null', 'Null'];
+    final e = Entry(date: '', extra: {for (final k in keys) k: 1});
+    final again = parseEntry(serializeEntry(e));
+    expect(again.raw, false);
+    expect(again.extra, e.extra);
+  });
+  test('délimiteurs suivis d\'espaces ou de tabulations', () {
+    for (final src in [
+      '--- \nhumeur: 2\n---\nx',
+      '---\nhumeur: 2\n--- \t\nx',
+      '---\t\r\nhumeur: 2\r\n--- \r\nx',
+    ]) {
+      final e = parseEntry(src);
+      expect((e.mood, e.body, e.raw), (2, 'x', false), reason: src);
+    }
   });
 }

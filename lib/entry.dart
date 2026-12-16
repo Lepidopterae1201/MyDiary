@@ -29,35 +29,50 @@ class Entry {
   bool raw;
 }
 
+final _opening = RegExp(r'^---[ \t]*\n');
 final _header = RegExp(
-  r'^---\n(.*?)^---(?:\n|$)',
+  r'^---[ \t]*\n(.*?)^---[ \t]*(?:\n|$)',
   multiLine: true,
   dotAll: true,
 );
 
+/// Vrai si un nombre serait réécrit autrement (007, 1.10, +33...).
+bool _lossy(YamlNode node) => switch (node) {
+  YamlMap() => node.nodes.values.any(_lossy),
+  YamlList() => node.nodes.any(_lossy),
+  _ => node.value is num && node.span.text.trim() != jsonEncode(node.value),
+};
+
 Entry parseEntry(String text) {
-  var src = text.startsWith('﻿') ? text.substring(1) : text;
+  var src = text.startsWith('\uFEFF') ? text.substring(1) : text;
   src = src.replaceAll('\r\n', '\n');
-  if (!src.startsWith('---\n')) return Entry(date: '', body: src);
+  if (!src.startsWith(_opening)) return Entry(date: '', body: src);
   final rawEntry = Entry(date: '', body: text, raw: true);
   final match = _header.firstMatch(src);
   if (match == null) return rawEntry;
   try {
     // L'aller-retour JSON donne des Map/List ordinaires et lève une erreur ici,
     // plutôt qu'à l'écriture, sur ce qu'on ne saurait pas réécrire.
-    final yaml = loadYaml(match[1]!) ?? {};
-    final map = jsonDecode(jsonEncode(yaml)) as Map<String, dynamic>;
+    final root = loadYamlNode(match[1]!);
+    final map =
+        jsonDecode(jsonEncode(root.value ?? {})) as Map<String, dynamic>;
     final date = map.remove('date') as String? ?? '';
     final mood = map.remove('humeur') as int?;
     if (date.isNotEmpty && DateTime.tryParse(date) == null) return rawEntry;
     if (mood != null && (mood < 1 || mood > 5)) return rawEntry;
     List<String> strings(String key) =>
         List<String>.from(map.remove(key) as List? ?? const []);
+    final tags = strings('etiquettes');
+    final people = strings('personnes');
+    // Il ne reste que les clés inconnues.
+    if (map.keys.any((k) => _lossy((root as YamlMap).nodes[k]!))) {
+      return rawEntry;
+    }
     return Entry(
       date: date,
       mood: mood,
-      tags: strings('etiquettes'),
-      people: strings('personnes'),
+      tags: tags,
+      people: people,
       extra: map,
       body: src.substring(match.end),
     );
@@ -76,9 +91,10 @@ String serializeEntry(Entry e) {
   if (e.tags.isNotEmpty) out.writeln('etiquettes: ${jsonEncode(e.tags)}');
   if (e.people.isNotEmpty) out.writeln('personnes: ${jsonEncode(e.people)}');
   for (final MapEntry(:key, :value) in e.extra.entries) {
-    final name = RegExp(r'^[A-Za-z_][\w-]*$').hasMatch(key)
-        ? key
-        : jsonEncode(key);
+    // loadYaml écarte true, false et null, qui doivent rester des chaînes.
+    final plain =
+        RegExp(r'^[A-Za-z_][\w-]*$').hasMatch(key) && loadYaml(key) == key;
+    final name = plain ? key : jsonEncode(key);
     out.writeln('$name: ${jsonEncode(value)}');
   }
   out.write('---\n${e.body}');
