@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -6,7 +7,16 @@ import 'entry.dart';
 
 typedef SaveResult = ({String path, bool conflict});
 
-const _images = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'};
+const _images = {
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.webp',
+  '.bmp',
+  '.heic',
+  '.heif',
+};
 
 /// Seul code qui écrit dans le journal. Les chemins sont relatifs à [root].
 class JournalStore {
@@ -54,6 +64,19 @@ class JournalStore {
         .toList()
       ..sort((a, b) => a.path.compareTo(b.path));
   }
+
+  /// Un niveau à la fois : un [root] disparu n'est jamais recréé.
+  Directory _makeDirs(String relative) {
+    var dir = root;
+    for (final part in p.split(relative)) {
+      dir = Directory(p.join(dir.path, part))..createSync();
+    }
+    return dir;
+  }
+
+  // encodeComponent laisse les parenthèses, qui fermeraient le lien.
+  static String _encode(String name) =>
+      Uri.encodeComponent(name).replaceAll('(', '%28').replaceAll(')', '%29');
 
   /// Vrai si le fichier n'est plus celui qui a été lu.
   bool _changed(String path, String original) {
@@ -109,22 +132,20 @@ class JournalStore {
       String two(int n) => '$n'.padLeft(2, '0');
       final year = '${now.year}'.padLeft(4, '0');
       final month = two(now.month);
-      final dir = Directory(p.join(root.path, year, month))
-        ..createSync(recursive: true);
+      // Une copie de conflit reste à côté de l'original : ses liens tiennent.
+      final folder = path == null ? '$year/$month' : p.dirname(path);
       reserved = _reserve(
-        dir.path,
+        _makeDirs(folder).path,
         '$year-$month-${two(now.day)}-'
             '${two(now.hour)}${two(now.minute)}${two(now.second)}',
         '.md',
         folder: true,
       );
-      path = '$year/$month/${p.basename(reserved.path)}';
+      path = p.normalize('$folder/${p.basename(reserved.path)}');
     }
 
     final target = _file(path);
-    final temp = File(
-      p.join(target.parent.path, '.${p.basename(target.path)}.tmp'),
-    );
+    File? temp;
     try {
       final body = await _attach(entry.body, path, attachments);
       final text = serializeEntry(
@@ -138,16 +159,28 @@ class JournalStore {
           body: body,
         ),
       );
-      await temp.writeAsString(text, flush: true);
+      // Nom imprévisible et création exclusive : ne jamais suivre un lien.
+      final random = Random.secure().nextInt(1 << 32);
+      final created = File(
+        p.join(target.parent.path, '.${p.basename(target.path)}.$random.tmp'),
+      )..createSync(exclusive: true);
+      temp = created;
+      await created.writeAsString(text, flush: true);
       // Aucun `await` entre cette vérification et le renommage.
       if (reserved == null && _changed(path, original!)) {
         throw FileSystemException('Fichier modifié pendant l\'écriture', path);
       }
-      temp.renameSync(target.path);
+      created.renameSync(target.path);
     } catch (_) {
       // Ne retirer que ce qu'on vient de créer.
-      if (temp.existsSync()) temp.deleteSync();
-      if (reserved != null && reserved.lengthSync() == 0) reserved.deleteSync();
+      try {
+        if (temp != null && temp.existsSync()) temp.deleteSync();
+        if (reserved != null && reserved.lengthSync() == 0) {
+          reserved.deleteSync();
+        }
+      } on FileSystemException {
+        // Déjà disparu : c'est l'erreur d'origine qui compte.
+      }
       rethrow;
     }
     return (path: path, conflict: conflict);
@@ -171,12 +204,10 @@ class JournalStore {
         RegExp(r'[\\\[\]]'),
         (m) => '\\${m[0]}',
       );
-      // encodeComponent laisse les parenthèses, qui fermeraient le lien.
-      final url = Uri.encodeComponent(name)
-          .replaceAll('(', '%28')
-          .replaceAll(')', '%29');
       final bang = _images.contains(ext.toLowerCase()) ? '!' : '';
-      links.writeln('$bang[$label](${p.basename(dir.path)}/$url)');
+      links.writeln(
+        '$bang[$label](${_encode(p.basename(dir.path))}/${_encode(name)})',
+      );
     }
     if (body.isEmpty) return '$links';
     return '$body${body.endsWith('\n') ? '\n' : '\n\n'}$links';
@@ -188,8 +219,7 @@ class JournalStore {
     if (!source.existsSync()) {
       throw FileSystemException('Entrée introuvable', source.path);
     }
-    final trash = Directory(p.join(root.path, '.corbeille', p.dirname(path)))
-      ..createSync(recursive: true);
+    final trash = _makeDirs(p.join('.corbeille', p.dirname(path)));
     final target = _reserve(
       trash.path,
       p.basenameWithoutExtension(path),

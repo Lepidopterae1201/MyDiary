@@ -148,6 +148,79 @@ void main() {
     expect(file('2026/12/$dir/photo.jpg').readAsStringSync(), 'A');
   });
 
+  test('conflit : la copie reste à côté de l\'entrée, liens valides', () async {
+    final a = await store.save(
+      entry: entry('un'),
+      now: DateTime(2026, 10, 1, 8),
+      attachments: [source('photo.jpg', 'A')],
+    );
+    final original = await store.read(a.path);
+    file(a.path).writeAsStringSync('ailleurs');
+    final b = await store.save(
+      entry: parseEntry(original),
+      now: now,
+      path: a.path,
+      original: original,
+    );
+    expect(b, (path: '2026/10/2026-12-16-213045.md', conflict: true));
+    final url = RegExp(r'\]\((.*)\)').firstMatch(await store.read(b.path))![1]!;
+    expect(file('2026/10/${Uri.decodeComponent(url)}').existsSync(), isTrue);
+  });
+
+  test('dossier du lien encodé', () async {
+    file('x (1).md').writeAsStringSync('t');
+    await store.save(
+      entry: entry('t'),
+      now: now,
+      path: 'x (1).md',
+      original: 't',
+      attachments: [source('a.jpg', 'A')],
+    );
+    expect(await store.read('x (1).md'), contains('(x%20%281%29/a.jpg)'));
+  });
+
+  test('lien symbolique à la place du fichier temporaire', () async {
+    final outside = source('dehors.txt', 'intact');
+    Directory('${root.path}/2026/12').createSync(recursive: true);
+    final planted = Link('${root.path}/2026/12/.2026-12-16-213045.md.tmp')
+      ..createSync(outside.path);
+    final r = await store.save(entry: entry('un'), now: now);
+    expect(outside.readAsStringSync(), 'intact');
+    expect(FileSystemEntity.isLinkSync(file(r.path).path), isFalse);
+    expect(planted.targetSync(), outside.path);
+  });
+
+  test('heic et heif sont des images', () async {
+    final r = await store.save(
+      entry: entry(''),
+      now: now,
+      attachments: [source('a.HEIC', 'A'), source('b.heif', 'B')],
+    );
+    final text = await store.read(r.path);
+    expect(text, contains('![a.HEIC]'));
+    expect(text, contains('![b.heif]'));
+  });
+
+  test('dossier disparu pendant l\'écriture : erreur d\'origine', () async {
+    final saving = store.save(
+      entry: entry('x'),
+      now: now,
+      attachments: [source('a.jpg', 'A')],
+    );
+    root.deleteSync(recursive: true);
+    await expectLater(
+      saving,
+      throwsA(
+        isA<FileSystemException>().having(
+          (e) => e.path,
+          'path',
+          isNot(endsWith('213045.md')),
+        ),
+      ),
+    );
+    expect(root.existsSync(), isFalse);
+  });
+
   test('pièce jointe disparue', () async {
     final a = await store.save(entry: entry('un'), now: now);
     final original = await store.read(a.path);
