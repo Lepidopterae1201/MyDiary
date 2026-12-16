@@ -840,4 +840,81 @@ void main() {
     expect(find.byTooltip('Retirer des favoris'), findsNothing);
     await stop(tester);
   });
+
+  testWidgets('une valeur de filtre disparue reste retirable', (tester) async {
+    writeTwo();
+    await start(tester, folder: root.path);
+    for (final (filter, value, before, after) in [
+      ('Personne', 'Sam', 'personnes: [Sam]', 'personnes: [sam]'),
+      ('Étiquette', '#travail', 'etiquettes: [travail]', 'etiquettes: []'),
+    ]) {
+      write('2026/12/a.md', entry);
+      await resume(tester);
+      await tap(tester, find.widgetWithText(FilterChip, filter));
+      await tap(tester, find.text(value));
+      write('2026/12/a.md', entry.replaceFirst(before, after));
+      await resume(tester);
+
+      await tap(tester, find.widgetWithText(FilterChip, value));
+      // La valeur choisie reste au menu, cochée, même si sa casse a changé.
+      final checked = find.byWidgetPredicate(
+        (w) => w is CheckedPopupMenuItem<String> && w.checked,
+      );
+      expect(checked, findsOneWidget, reason: filter);
+      expect(tester.takeException(), isNull);
+      await tap(tester, checked);
+      expect(find.text('Effacer'), findsNothing, reason: filter);
+    }
+    // Dernière valeur disparue : plus rien d'autre au menu.
+    write('2026/12/a.md', entry);
+    write('2026/12/b.md', 'Sans rien\n');
+    await resume(tester);
+    await tap(tester, find.widgetWithText(FilterChip, 'Personne'));
+    await tap(tester, find.text('Sam'));
+    write('2026/12/a.md', 'Plus personne\n');
+    await resume(tester);
+    await tap(tester, find.widgetWithText(FilterChip, 'Sam'));
+    await tap(tester, find.byType(CheckedPopupMenuItem<String>));
+    expect(find.text('Effacer'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('petit écran : l\'en-tête défile avec la liste', (tester) async {
+    tester.view.physicalSize = const Size(740, 360);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    writeTwo();
+    await start(tester, folder: root.path);
+    expect(tester.takeException(), isNull);
+
+    final list = find.byType(CustomScrollView);
+    await tester.drag(list, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(second.hitTestable(), findsOneWidget);
+    expect(search.hitTestable(), findsNothing);
+
+    await ctrlF(tester);
+    expect(searchFocused(tester), isTrue);
+    expect(search.hitTestable(), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('revenir d\'une entrée ne rouvre pas le clavier', (tester) async {
+    writeTwo();
+    await start(tester, folder: root.path);
+    await tester.enterText(search, 'vélo');
+    await tester.pumpAndSettle();
+    expect(searchFocused(tester), isTrue);
+    await tap(tester, second);
+    await tap(tester, find.byTooltip('Retour'));
+
+    expect(searchFocused(tester), isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await ctrlF(tester);
+    expect(searchFocused(tester), isTrue);
+    await stop(tester);
+  });
 }

@@ -63,6 +63,7 @@ class _ListScreenState extends State<ListScreen> {
   final _query = Query();
   final _text = TextEditingController();
   final _searchFocus = FocusNode();
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -76,6 +77,7 @@ class _ListScreenState extends State<ListScreen> {
     _lifecycle.dispose();
     _text.dispose();
     _searchFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -132,6 +134,12 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
+  /// Le champ défile avec la liste : le ramener à l'écran.
+  void _find() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _searchFocus.requestFocus();
+  }
+
   void _clearText() {
     _text.clear();
     setState(() => _query.text = '');
@@ -152,8 +160,7 @@ class _ListScreenState extends State<ListScreen> {
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
-      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-          _searchFocus.requestFocus,
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true): _find,
       const SingleActivator(LogicalKeyboardKey.escape): _clearText,
     },
     // Une portée : le focus perdu reste sous les raccourcis.
@@ -203,23 +210,27 @@ class _ListScreenState extends State<ListScreen> {
                           for (final row in rows)
                             if (matches(row, _query)) row,
                         ];
-                  return Column(
-                    children: [
-                      if (rows.isNotEmpty || !_query.isEmpty) _search(rows),
-                      Expanded(
-                        child: found.isEmpty
-                            ? Center(
-                                child: Text(
-                                  rows.isEmpty
-                                      ? 'Aucune entrée.'
-                                      : 'Aucune entrée trouvée.',
-                                ),
-                              )
-                            : ListView.builder(
-                                itemCount: found.length,
-                                itemBuilder: (context, i) => _row(found[i]),
-                              ),
-                      ),
+                  return CustomScrollView(
+                    controller: _scroll,
+                    slivers: [
+                      if (rows.isNotEmpty || !_query.isEmpty)
+                        SliverToBoxAdapter(child: _search(rows)),
+                      if (found.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: Text(
+                              rows.isEmpty
+                                  ? 'Aucune entrée.'
+                                  : 'Aucune entrée trouvée.',
+                            ),
+                          ),
+                        )
+                      else
+                        SliverList.builder(
+                          itemCount: found.length,
+                          itemBuilder: (context, i) => _row(found[i]),
+                        ),
                     ],
                   );
                 },
@@ -323,14 +334,20 @@ class _ListScreenState extends State<ListScreen> {
             box.size.bottomLeft(Offset.zero),
             ancestor: overlay,
           );
+          // La valeur choisie reste au menu même si aucune ligne ne l'a plus.
+          bool isSelected(T v) =>
+              selected != null && normalize('$v') == normalize('$selected');
           final picked = await showMenu<T>(
             context: context,
             position: RelativeRect.fromSize(at & Size.zero, overlay.size),
             items: [
-              for (final v in values)
+              for (final v in [
+                ...values,
+                if (selected != null && !values.any(isSelected)) selected,
+              ])
                 CheckedPopupMenuItem(
                   value: v,
-                  checked: v == selected,
+                  checked: isSelected(v),
                   child: Row(
                     spacing: 8,
                     children: [
@@ -342,7 +359,7 @@ class _ListScreenState extends State<ListScreen> {
             ],
           );
           if (picked != null && mounted) {
-            setState(() => set(picked == selected ? null : picked));
+            setState(() => set(isSelected(picked) ? null : picked));
           }
         },
       ),
@@ -361,18 +378,22 @@ class _ListScreenState extends State<ListScreen> {
       trailing: row.favorite
           ? const Icon(Icons.star, semanticLabel: 'Favori')
           : null,
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ReadScreen(
-            store: widget.store,
-            drafts: widget.drafts,
-            device: widget.device,
-            path: row.path,
-            title: date,
-            onChanged: _sync,
+      onTap: () {
+        // Sinon Android rouvre le clavier au retour.
+        _searchFocus.unfocus();
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ReadScreen(
+              store: widget.store,
+              drafts: widget.drafts,
+              device: widget.device,
+              path: row.path,
+              title: date,
+              onChanged: _sync,
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
