@@ -60,8 +60,18 @@ class JournalIndex extends _$JournalIndex {
   @override
   int get schemaVersion => 1;
 
+  Future<void> _last = Future.value();
+
   /// Ne relit que les fichiers dont `mtime` ou la taille a changé.
-  Future<void> sync(JournalStore store) async {
+  /// Une synchro à la fois : une ancienne écraserait le travail d'une récente.
+  Future<void> sync(JournalStore store) {
+    final next = _last.then((_) => _sync(store));
+    // La suivante s'exécute même si celle-ci échoue.
+    _last = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
+  Future<void> _sync(JournalStore store) async {
     // Lève si le dossier est absent ou le listage incomplet, avant tout retrait.
     final listed = store.listEntries().toSet();
     final known = {
@@ -107,7 +117,8 @@ class JournalIndex extends _$JournalIndex {
       );
     }
     await batch((b) {
-      b.insertAllOnConflictUpdate(indexedEntries, changed);
+      // Remplace la ligne entière : un upsert garderait une humeur retirée.
+      b.insertAll(indexedEntries, changed, mode: InsertMode.insertOrReplace);
       for (final path in known.keys.toSet().difference(listed)) {
         b.deleteWhere(indexedEntries, (t) => t.path.equals(path));
       }

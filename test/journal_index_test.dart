@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -5,6 +6,21 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_diary/journal_index.dart';
 import 'package:my_diary/journal_store.dart';
+
+/// Retient la première lecture jusqu'à [gate].
+class SlowStore extends JournalStore {
+  SlowStore(super.root);
+
+  final reading = Completer<void>();
+  final gate = Completer<void>();
+
+  @override
+  Future<String> read(String path) async {
+    reading.complete();
+    await gate.future;
+    return 'ancien';
+  }
+}
 
 void main() {
   // Le test de reconstruction ouvre volontairement deux bases en mémoire.
@@ -148,5 +164,45 @@ void main() {
       ..setLastModifiedSync(mtime);
     await index.sync(store);
     expect((await rows()).map((r) => r.excerpt), contains('ok!'));
+  });
+
+  test(
+    'humeur retirée ou fichier illisible : plus d\'humeur en base',
+    () async {
+      final a = write('a.md', '---\nhumeur: 4\n---\nun');
+      final b = write('b.md', '---\nhumeur: 2\n---\ndeux');
+      await index.sync(store);
+      a.writeAsStringSync('---\n---\nun');
+      b.writeAsBytesSync([0xff, 0xfe, 0x00]);
+      await index.sync(store);
+      expect((await rows()).map((r) => r.mood), [null, null]);
+    },
+  );
+
+  test('deux synchros à la fois : pas de ligne ressuscitée', () async {
+    final a = write('a.md', 'un');
+    final slow = SlowStore(root);
+    final first = index.sync(slow);
+    await slow.reading.future;
+    a.deleteSync();
+    final second = index.sync(store);
+    // Laisse à la seconde le temps de finir si rien ne la retient.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    slow.gate.complete();
+    await Future.wait([first, second]);
+    expect(await rows(), isEmpty);
+  });
+
+  test('une synchro en échec ne bloque pas la suivante', () async {
+    write('a.md', 'un');
+    final missing = JournalStore(Directory('${tmp.path}/absent'));
+    final failed = expectLater(
+      index.sync(missing),
+      throwsA(isA<FileSystemException>()),
+    );
+    final next = index.sync(store);
+    await failed;
+    await next;
+    expect(await paths(), ['a.md']);
   });
 }
