@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../drafts.dart';
 import '../journal_index.dart';
 import '../journal_store.dart';
+import 'edit_screen.dart';
 import 'read_screen.dart';
 import 'setup_screen.dart';
 
@@ -30,12 +32,14 @@ class ListScreen extends StatefulWidget {
     super.key,
     required this.device,
     required this.index,
+    required this.drafts,
     required this.store,
     required this.onChoose,
   });
 
   final Device device;
   final JournalIndex index;
+  final Drafts drafts;
   final JournalStore store;
 
   /// Choisit un autre dossier ; renvoie un message d'erreur, ou `null`.
@@ -50,6 +54,7 @@ class _ListScreenState extends State<ListScreen> {
   late final AppLifecycleListener _lifecycle;
   String? _error;
   bool _synced = false;
+  bool _opening = false;
 
   @override
   void initState() {
@@ -89,6 +94,23 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
+  Future<void> _create() async {
+    // Un double appui ouvrirait deux éditeurs sur le même brouillon.
+    if (_opening) return;
+    _opening = true;
+    try {
+      final result = await openEditor(
+        context,
+        store: widget.store,
+        drafts: widget.drafts,
+        device: widget.device,
+      );
+      if (result != null) await _sync();
+    } finally {
+      _opening = false;
+    }
+  }
+
   Future<void> _choose() async {
     final error = await widget.onChoose();
     if (!mounted) return;
@@ -103,6 +125,11 @@ class _ListScreenState extends State<ListScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('MyDiary')),
+    floatingActionButton: FloatingActionButton(
+      tooltip: 'Nouvelle entrée',
+      onPressed: _create,
+      child: const Icon(Icons.add),
+    ),
     body: Column(
       children: [
         if (_error != null)
@@ -159,8 +186,14 @@ class _ListScreenState extends State<ListScreen> {
       subtitle: Text(row.excerpt, maxLines: 2, overflow: TextOverflow.ellipsis),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              ReadScreen(store: widget.store, path: row.path, title: date),
+          builder: (_) => ReadScreen(
+            store: widget.store,
+            drafts: widget.drafts,
+            device: widget.device,
+            path: row.path,
+            title: date,
+            onChanged: _sync,
+          ),
         ),
       ),
     );

@@ -23,6 +23,11 @@ class Device {
       // ignore: deprecated_member_use
       FilePicker.getDirectoryPath(dialogTitle: 'Dossier du journal');
 
+  /// Chemins des fichiers à joindre ; sur Android, des copies en cache.
+  Future<List<String>> pickFiles() async => [
+    for (final file in await FilePicker.pickFiles()) ?file.path,
+  ];
+
   Future<String?> savedFolder() => SharedPreferencesAsync().getString(_key);
 
   Future<void> saveFolder(String path) =>

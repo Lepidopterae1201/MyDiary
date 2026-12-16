@@ -9,8 +9,12 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../drafts.dart';
 import '../entry.dart';
 import '../journal_store.dart';
+import 'edit_screen.dart';
+import 'list_screen.dart';
+import 'setup_screen.dart';
 
 /// Le fichier désigné par [uri] s'il est relatif et reste dans [dir], liens
 /// symboliques compris. Tout le reste (réseau, `data:`, absolu) : `null`.
@@ -38,25 +42,103 @@ class ReadScreen extends StatefulWidget {
   const ReadScreen({
     super.key,
     required this.store,
+    required this.drafts,
+    required this.device,
     required this.path,
     required this.title,
+    required this.onChanged,
   });
 
   final JournalStore store;
   final String path;
   final String title;
+  final Drafts drafts;
+  final Device device;
+
+  /// Après un enregistrement ou une suppression : met la liste à jour.
+  final Future<void> Function() onChanged;
 
   @override
   State<ReadScreen> createState() => _ReadScreenState();
 }
 
 class _ReadScreenState extends State<ReadScreen> {
-  late final Future<(Entry, List<File>)> _loaded = _load();
+  /// Change après un conflit : l'entrée enregistrée est un autre fichier.
+  late String _path = widget.path;
+  late Future<(Entry, List<File>)> _loaded = _load();
+  bool _busy = false;
 
   Future<(Entry, List<File>)> _load() async => (
-    parseEntry(await widget.store.read(widget.path)),
-    widget.store.attachmentsOf(widget.path),
+    parseEntry(await widget.store.read(_path)),
+    widget.store.attachmentsOf(_path),
   );
+
+  Future<void> _edit() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final result = await openEditor(
+        context,
+        store: widget.store,
+        drafts: widget.drafts,
+        device: widget.device,
+        path: _path,
+      );
+      if (result == null) return;
+      await widget.onChanged();
+      if (mounted) {
+        setState(() {
+          _path = result.path;
+          _loaded = _load();
+        });
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _delete() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Supprimer cette entrée ?'),
+          content: const Text(
+            'Elle sera déplacée dans la corbeille du journal.',
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Annuler'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Supprimer'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      var deleted = false;
+      try {
+        await widget.store.delete(_path);
+        deleted = true;
+      } catch (e) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Suppression impossible : $e')),
+        );
+      }
+      // Même après un échec : le fichier a pu partir sans son dossier.
+      await widget.onChanged();
+      if (deleted && mounted) Navigator.of(context).pop();
+    } finally {
+      _busy = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,34 +147,47 @@ class _ReadScreenState extends State<ReadScreen> {
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): back},
       child: Focus(
         autofocus: true,
-        child: Scaffold(
-          appBar: AppBar(
-            leading: IconButton(
-              tooltip: 'Retour',
-              onPressed: back,
-              icon: const BackButtonIcon(),
-            ),
-            title: Text(widget.title),
-          ),
-          body: FutureBuilder(
-            future: _loaded,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Center(child: Text('Lecture impossible.'));
-              }
-              final data = snapshot.data;
-              if (data == null) return const SizedBox();
-              final (entry, attachments) = data;
-              return SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 16,
-                  children: _content(context, entry, attachments),
+        child: FutureBuilder(
+          future: _loaded,
+          builder: (context, snapshot) {
+            final data = snapshot.data;
+            final date = data?.$1.date ?? '';
+            return Scaffold(
+              appBar: AppBar(
+                leading: IconButton(
+                  tooltip: 'Retour',
+                  onPressed: back,
+                  icon: const BackButtonIcon(),
                 ),
-              );
-            },
-          ),
+                title: Text(date.isEmpty ? widget.title : formatDate(date)),
+                actions: [
+                  if (data != null && !data.$1.raw)
+                    IconButton(
+                      tooltip: 'Modifier',
+                      onPressed: _edit,
+                      icon: const Icon(Icons.edit),
+                    ),
+                  IconButton(
+                    tooltip: 'Supprimer',
+                    onPressed: _delete,
+                    icon: const Icon(Icons.delete),
+                  ),
+                ],
+              ),
+              body: snapshot.hasError
+                  ? const Center(child: Text('Lecture impossible.'))
+                  : data == null
+                  ? const SizedBox()
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 16,
+                        children: _content(context, data.$1, data.$2),
+                      ),
+                    ),
+            );
+          },
         ),
       ),
     );
@@ -105,7 +200,7 @@ class _ReadScreenState extends State<ReadScreen> {
   ) {
     if (entry.raw) return [Text(entry.body)];
     final theme = Theme.of(context);
-    final dir = p.join(widget.store.root.path, p.dirname(widget.path));
+    final dir = p.join(widget.store.root.path, p.dirname(_path));
     return [
       if (entry.mood != null) Text('Humeur : ${entry.mood}/5'),
       fm.Theme(

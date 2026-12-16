@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as path_lib;
+import 'package:path_provider/path_provider.dart';
 
+import 'drafts.dart';
 import 'journal_index.dart';
 import 'journal_store.dart';
 import 'screens/list_screen.dart';
@@ -10,11 +13,14 @@ import 'screens/setup_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = Device();
+  final support = await getApplicationSupportDirectory();
   runApp(
     MyDiaryApp(
       device: device,
       // L'unique instance : elle ordonne les synchros.
       index: JournalIndex(),
+      // L'unique instance, pour la même raison.
+      drafts: Drafts(File(path_lib.join(support.path, 'brouillon.json'))),
       folder: await device.savedFolder(),
     ),
   );
@@ -25,12 +31,14 @@ class MyDiaryApp extends StatefulWidget {
     super.key,
     required this.device,
     required this.index,
+    required this.drafts,
     this.folder,
     this.openStore = JournalStore.new,
   });
 
   final Device device;
   final JournalIndex index;
+  final Drafts drafts;
 
   /// Dossier du journal déjà choisi ; `null` au premier lancement.
   final String? folder;
@@ -84,6 +92,7 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
               key: ValueKey(folder),
               device: widget.device,
               index: widget.index,
+              drafts: widget.drafts,
               store: widget.openStore(Directory(folder)),
               onChoose: _choose,
             ),

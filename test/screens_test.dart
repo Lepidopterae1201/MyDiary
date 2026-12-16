@@ -7,9 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:my_diary/drafts.dart';
+import 'package:my_diary/entry.dart';
 import 'package:my_diary/journal_index.dart';
 import 'package:my_diary/journal_store.dart';
 import 'package:my_diary/main.dart';
+import 'package:my_diary/screens/edit_screen.dart';
 import 'package:my_diary/screens/list_screen.dart';
 import 'package:my_diary/screens/read_screen.dart';
 import 'package:my_diary/screens/setup_screen.dart';
@@ -19,7 +22,10 @@ class FakeDevice extends Device {
   bool access = true;
   String? picked;
   String? saved;
+  List<String> files = [];
 
+  @override
+  Future<List<String>> pickFiles() async => files;
   @override
   Future<bool> hasAccess() async => access;
   @override
@@ -65,6 +71,7 @@ void main() {
       MyDiaryApp(
         device: device,
         index: index,
+        drafts: Drafts(File(p.join(tmp.path, 'brouillon.json'))),
         folder: folder,
         openStore: SyncStore.new,
       ),
@@ -278,6 +285,243 @@ void main() {
     await tester.pumpAndSettle();
     expect(device.saved, root.path);
     expect(find.byType(ListScreen), findsOneWidget);
+    await stop(tester);
+  });
+
+  /// Laisse les vraies E/S (brouillon, enregistrement) se terminer.
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 30; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
+    await settle(tester);
+  }
+
+  final bodyField = find.widgetWithText(TextField, 'Texte');
+  File draftFile() => File(p.join(tmp.path, 'brouillon.json'));
+
+  List<File> entries() => root
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((f) => f.path.endsWith('.md') && !f.path.contains('.corbeille'))
+      .toList();
+
+  Future<void> ctrlS(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+  }
+
+  test('la date porte le décalage, à la seconde', () {
+    expect(
+      isoWithOffset(DateTime(2026, 12, 16, 21, 30, 45, 123)),
+      matches(RegExp(r'^2026-12-16T21:30:45[+-]\d\d:\d\d$')),
+    );
+  });
+
+  testWidgets('créer une entrée l\'affiche dans la liste', (tester) async {
+    write('source/note.pdf', 'x');
+    final source = File(p.join(root.path, 'source/note.pdf'))
+        .renameSync(p.join(tmp.path, 'note.pdf'));
+    device.files = [source.path];
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'Bonjour');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Étiquettes (séparées par des virgules)'),
+      'travail, sport,',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Personnes (séparées par des virgules)'),
+      'Sam',
+    );
+    await tap(tester, find.byTooltip('Humeur 4 sur 5'));
+    await tap(tester, find.text('Joindre un fichier'));
+    await tap(tester, find.byTooltip('Enregistrer'));
+
+    expect(find.byType(EditScreen), findsNothing);
+    expect(find.textContaining('Bonjour'), findsOneWidget);
+    final saved = parseEntry(entries().single.readAsStringSync());
+    expect(saved.tags, ['travail', 'sport']);
+    expect(saved.people, ['Sam']);
+    expect(saved.mood, 4);
+    expect(saved.date, matches(RegExp(r'T\d\d:\d\d:\d\d[+-]\d\d:\d\d$')));
+    expect(saved.body, contains('note.pdf)'));
+    expect(draftFile().existsSync(), isFalse);
+    await stop(tester);
+  });
+
+  testWidgets('modifier garde la date', (tester) async {
+    write(
+      '2026/12/a.md',
+      '---\ndate: 2026-12-16T21:30:45+05:00\netiquettes: ["a, b"]\n'
+          'meteo: pluie\n---\nAvant\n',
+    );
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+    await tap(tester, find.byTooltip('Modifier'));
+    await tester.enterText(bodyField, 'Après');
+    await tap(tester, find.byTooltip('Enregistrer'));
+
+    final saved = parseEntry(entries().single.readAsStringSync());
+    expect(saved.date, '2026-12-16T21:30:45+05:00');
+    expect(saved.extra, {'meteo': 'pluie'});
+    // Un champ non touché n'est pas redécoupé.
+    expect(saved.tags, ['a, b']);
+    expect(saved.body, 'Après');
+    expect(find.byType(ReadScreen), findsOneWidget);
+    expect(find.text('Après', findRichText: true), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('supprimer demande confirmation, Annuler garde le fichier', (
+    tester,
+  ) async {
+    write('2026/12/a.md', entry);
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+    await tap(tester, find.byTooltip('Supprimer'));
+    await tap(tester, find.text('Annuler'));
+    expect(entries(), hasLength(1));
+    expect(find.byType(ReadScreen), findsOneWidget);
+
+    await tap(tester, find.byTooltip('Supprimer'));
+    await tap(tester, find.widgetWithText(TextButton, 'Supprimer'));
+    expect(entries(), isEmpty);
+    expect(
+      File(p.join(root.path, '.corbeille/2026/12/a.md')).existsSync(),
+      isTrue,
+    );
+    expect(find.byType(ReadScreen), findsNothing);
+    expect(find.text('Aucune entrée.'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('quitter sans enregistrer conserve le brouillon', (tester) async {
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'En cours');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byType(EditScreen), findsNothing);
+    expect(draftFile().readAsStringSync(), contains('En cours'));
+    expect(entries(), isEmpty);
+
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tap(tester, find.text('Reprendre'));
+    expect(find.text('En cours'), findsOneWidget);
+    await tap(tester, find.byTooltip('Retour'));
+
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tap(tester, find.text('Abandonner'));
+    expect(find.byType(EditScreen), findsOneWidget);
+    expect(find.text('En cours'), findsNothing);
+    expect(draftFile().existsSync(), isFalse);
+    await stop(tester);
+  });
+
+  testWidgets('brouillon après 1 s et à l\'arrière-plan', (tester) async {
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'un');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(draftFile().existsSync(), isFalse);
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    expect(draftFile().readAsStringSync(), contains('"un"'));
+
+    await tester.enterText(bodyField, 'deux');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    // Sans avancer l'horloge d'une seconde.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    expect(draftFile().readAsStringSync(), contains('"deux"'));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await stop(tester);
+  });
+
+  testWidgets('Ctrl+S enregistre, une seule fois', (tester) async {
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'Au clavier');
+    await ctrlS(tester);
+
+    expect(find.byType(EditScreen), findsNothing);
+    expect(entries(), hasLength(1));
+    await stop(tester);
+  });
+
+  testWidgets('entrée illisible : supprimable mais pas modifiable', (
+    tester,
+  ) async {
+    write('2026/12/a.md', '---\nhumeur: 9\n---\nbrut\n');
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+    expect(find.byTooltip('Modifier'), findsNothing);
+    expect(find.byTooltip('Supprimer'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('conflit : nouvelle entrée et message', (tester) async {
+    write('2026/12/a.md', entry);
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+    await tap(tester, find.byTooltip('Modifier'));
+    await tester.enterText(bodyField, 'Ma version');
+    write('2026/12/a.md', 'Autre version');
+    await tap(tester, find.byTooltip('Enregistrer'));
+
+    expect(
+      find.text(
+        'Le fichier a changé ailleurs : enregistré comme nouvelle entrée',
+      ),
+      findsOneWidget,
+    );
+    expect(entries(), hasLength(2));
+    expect(find.text('Ma version', findRichText: true), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('échec d\'enregistrement : message, brouillon conservé', (
+    tester,
+  ) async {
+    device.files = [p.join(tmp.path, 'disparu.jpg')];
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'Précieux');
+    await tap(tester, find.text('Joindre un fichier'));
+    await tap(tester, find.byTooltip('Enregistrer'));
+    expect(find.textContaining('Pièce jointe introuvable'), findsOneWidget);
+    expect(draftFile().readAsStringSync(), contains('Précieux'));
+    // Le message masque le bas de l'écran pendant quelques secondes.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Retirer disparu.jpg'));
+
+    root.renameSync(p.join(tmp.path, 'ailleurs'));
+    await tap(tester, find.byTooltip('Enregistrer'));
+    expect(find.textContaining('Enregistrement impossible'), findsOneWidget);
+    expect(find.byType(EditScreen), findsOneWidget);
+    expect(draftFile().readAsStringSync(), contains('Précieux'));
+
+    Directory(p.join(tmp.path, 'ailleurs')).renameSync(root.path);
+    await tap(tester, find.byTooltip('Enregistrer'));
+    expect(entries(), hasLength(1));
+    expect(draftFile().existsSync(), isFalse);
     await stop(tester);
   });
 }

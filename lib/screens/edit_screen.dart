@@ -1,0 +1,416 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../drafts.dart';
+import '../entry.dart';
+import '../journal_store.dart';
+import 'setup_screen.dart';
+
+/// ISO 8601 avec décalage, à la seconde : `toIso8601String` l'omet.
+String isoWithOffset(DateTime d) {
+  String two(int n) => '$n'.padLeft(2, '0');
+  final minutes = d.timeZoneOffset.inMinutes;
+  final abs = minutes.abs();
+  return '${d.toIso8601String().substring(0, 19)}'
+      '${minutes < 0 ? '-' : '+'}${two(abs ~/ 60)}:${two(abs % 60)}';
+}
+
+/// Ouvre l'éditeur sur [path], ou sur une nouvelle entrée. Un brouillon
+/// existant est d'abord proposé ; repris, il remplace ce qui était demandé.
+/// Renvoie `null` si rien n'a été enregistré.
+Future<SaveResult?> openEditor(
+  BuildContext context, {
+  required JournalStore store,
+  required Drafts drafts,
+  required Device device,
+  String? path,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  void say(String text) =>
+      messenger.showSnackBar(SnackBar(content: Text(text)));
+
+  Draft? draft;
+  try {
+    // Obligatoire avant toute écriture, qui remplace le brouillon.
+    draft = await drafts.read();
+    if (!context.mounted) return null;
+    if (draft != null) {
+      final resume = await _askResume(context, draft);
+      if (resume == null) return null;
+      if (!resume) {
+        await drafts.clear();
+        draft = null;
+      }
+    }
+  } catch (e) {
+    say('Brouillon inaccessible : $e');
+    return null;
+  }
+
+  if (draft == null) {
+    if (path == null) {
+      draft = Draft(Entry(date: isoWithOffset(DateTime.now())));
+    } else {
+      try {
+        final original = await store.read(path);
+        final entry = parseEntry(original);
+        if (entry.raw) {
+          say('Cette entrée est illisible : elle ne peut pas être modifiée.');
+          return null;
+        }
+        draft = Draft(entry, path: path, original: original);
+      } catch (e) {
+        say('Lecture impossible : $e');
+        return null;
+      }
+    }
+  }
+  if (!context.mounted) return null;
+  final initial = draft;
+  final result = await Navigator.of(context).push(
+    MaterialPageRoute<SaveResult>(
+      builder: (_) => EditScreen(
+        store: store,
+        drafts: drafts,
+        device: device,
+        draft: initial,
+      ),
+    ),
+  );
+  if (result != null && result.conflict) {
+    say('Le fichier a changé ailleurs : enregistré comme nouvelle entrée');
+  }
+  return result;
+}
+
+/// `true` : reprendre ; `false` : abandonner ; `null` : ne rien faire.
+Future<bool?> _askResume(BuildContext context, Draft draft) => showDialog<bool>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Un brouillon n\'a pas été enregistré'),
+    content: Text(
+      draft.entry.body,
+      maxLines: 5,
+      overflow: TextOverflow.ellipsis,
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(false),
+        child: const Text('Abandonner'),
+      ),
+      TextButton(
+        autofocus: true,
+        onPressed: () => Navigator.of(context).pop(true),
+        child: const Text('Reprendre'),
+      ),
+    ],
+  ),
+);
+
+class EditScreen extends StatefulWidget {
+  const EditScreen({
+    super.key,
+    required this.store,
+    required this.drafts,
+    required this.device,
+    required this.draft,
+  });
+
+  final JournalStore store;
+  final Drafts drafts;
+  final Device device;
+  final Draft draft;
+
+  @override
+  State<EditScreen> createState() => _EditScreenState();
+}
+
+class _EditScreenState extends State<EditScreen> {
+  late final Draft _draft = widget.draft;
+  Entry get _entry => _draft.entry;
+
+  late final _body = TextEditingController(text: _entry.body);
+  late final _tags = TextEditingController(text: _entry.tags.join(', '));
+  late final _people = TextEditingController(text: _entry.people.join(', '));
+
+  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+
+  /// Des changements ne sont pas encore dans le brouillon.
+  bool _dirty = false;
+
+  /// Dernière écriture du brouillon : la quitter attend son résultat.
+  Future<bool> _written = Future.value(true);
+
+  /// Sélecteur de fichiers ouvert : enregistrer perdrait la sélection.
+  bool _picking = false;
+
+  /// Enregistrement ou départ en cours : ignore les doubles actions.
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        if (state != AppLifecycleState.resumed) _flush();
+      },
+      onExitRequested: () async {
+        // Fermer malgré un échec d'écriture perdrait le texte.
+        return await _flush() ? AppExitResponse.exit : AppExitResponse.cancel;
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle.dispose();
+    _body.dispose();
+    _tags.dispose();
+    _people.dispose();
+    super.dispose();
+  }
+
+  void _say(String text) {
+    if (!mounted) return;
+    // Le message le plus récent remplace le précédent, sans attendre son tour.
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _changed() {
+    _dirty = true;
+    _timer?.cancel();
+    _timer = Timer(const Duration(seconds: 1), _flush);
+  }
+
+  /// Écrit le brouillon s'il a changé ; `false` si l'écriture a échoué.
+  Future<bool> _flush() {
+    _timer?.cancel();
+    if (!_dirty) return _written;
+    _dirty = false;
+    return _written = _write();
+  }
+
+  Future<bool> _write() async {
+    try {
+      await widget.drafts.write(_draft);
+      return true;
+    } catch (e) {
+      _dirty = true;
+      _say('Brouillon non enregistré : $e');
+      return false;
+    }
+  }
+
+  Future<void> _leave() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    // En cas d'échec on reste : le texte n'existe qu'à l'écran.
+    if (await _flush()) {
+      if (mounted) Navigator.of(context).pop();
+    } else if (mounted) {
+      setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_busy || _picking) return;
+    setState(() => _busy = true);
+    // Le brouillon d'abord, au cas où l'appli serait tuée pendant la suite.
+    await _flush();
+    final missing = _draft.attachments.where((a) => !File(a).existsSync());
+    SaveResult? result;
+    if (missing.isNotEmpty) {
+      _say(
+        'Pièce jointe introuvable : ${missing.map(p.basename).join(', ')}. '
+        'Retirez-la pour enregistrer.',
+      );
+    } else {
+      try {
+        result = await widget.store.save(
+          entry: _entry,
+          now: DateTime.now(),
+          path: _draft.path,
+          original: _draft.original,
+          attachments: [for (final a in _draft.attachments) File(a)],
+        );
+      } catch (e) {
+        _say('Enregistrement impossible : $e. Le brouillon est conservé.');
+      }
+    }
+    if (result == null) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    _timer?.cancel();
+    _dirty = false;
+    try {
+      await widget.drafts.clear();
+    } catch (e) {
+      _say('Entrée enregistrée, mais le brouillon n\'a pas été effacé : $e');
+    }
+    if (mounted) Navigator.of(context).pop(result);
+  }
+
+  Future<void> _attach() async {
+    if (_picking) return;
+    _picking = true;
+    try {
+      final files = await widget.device.pickFiles();
+      if (!mounted || files.isEmpty) return;
+      setState(() => _draft.attachments.addAll(files));
+      _changed();
+    } catch (e) {
+      _say('Impossible de joindre le fichier : $e');
+    } finally {
+      _picking = false;
+    }
+  }
+
+  List<String> _split(String text) => [
+    for (final part in text.split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+
+  /// Les listes ne sont redécoupées que si leur champ est modifié : une
+  /// étiquette contenant une virgule reste entière.
+  Widget _listField(
+    String label,
+    TextEditingController controller,
+    void Function(List<String>) set,
+  ) => TextField(
+    controller: controller,
+    readOnly: _busy,
+    decoration: InputDecoration(labelText: label),
+    onChanged: (text) {
+      set(_split(text));
+      _changed();
+    },
+  );
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _leave();
+    },
+    child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save,
+        const SingleActivator(LogicalKeyboardKey.escape): _leave,
+      },
+      // Une portée : le focus perdu reste sous les raccourcis.
+      child: FocusScope(
+        child: Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Retour',
+              onPressed: _leave,
+              icon: const BackButtonIcon(),
+            ),
+            title: Text(
+              _draft.path == null ? 'Nouvelle entrée' : 'Modifier l\'entrée',
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Enregistrer',
+                onPressed: _busy ? null : _save,
+                icon: const Icon(Icons.check),
+              ),
+            ],
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 16,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('Humeur'),
+                    for (var i = 1; i <= 5; i++)
+                      ChoiceChip(
+                        label: Text('$i'),
+                        tooltip: 'Humeur $i sur 5',
+                        selected: _entry.mood == i,
+                        onSelected: _busy
+                            ? null
+                            : (selected) {
+                                setState(
+                                  () => _entry.mood = selected ? i : null,
+                                );
+                                _changed();
+                              },
+                      ),
+                  ],
+                ),
+                _listField(
+                  'Étiquettes (séparées par des virgules)',
+                  _tags,
+                  (v) => _entry.tags = v,
+                ),
+                _listField(
+                  'Personnes (séparées par des virgules)',
+                  _people,
+                  (v) => _entry.people = v,
+                ),
+                TextField(
+                  controller: _body,
+                  readOnly: _busy,
+                  autofocus: true,
+                  minLines: 10,
+                  maxLines: null,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Texte',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (text) {
+                    _entry.body = text;
+                    _changed();
+                  },
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _attach,
+                    icon: const Icon(Icons.attach_file),
+                    label: const Text('Joindre un fichier'),
+                  ),
+                ),
+                for (final (i, path) in _draft.attachments.indexed)
+                  ListTile(
+                    title: Text(p.basename(path)),
+                    subtitle: File(path).existsSync()
+                        ? null
+                        : const Text('Fichier introuvable'),
+                    trailing: IconButton(
+                      tooltip: 'Retirer ${p.basename(path)}',
+                      icon: const Icon(Icons.close),
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              setState(() => _draft.attachments.removeAt(i));
+                              _changed();
+                            },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
