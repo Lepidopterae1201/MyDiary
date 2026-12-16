@@ -122,10 +122,37 @@ void main() {
     expect(find.text('#travail'), findsOneWidget);
     expect(find.text('Sam'), findsOneWidget);
     expect(find.text('note.pdf'), findsOneWidget);
+    // La personne : une icône et le prénom.
+    expect(
+      find.descendant(
+        of: find.widgetWithText(Chip, 'Sam'),
+        matching: find.byIcon(Icons.person_outline),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('16 décembre'), findsOneWidget);
+    expect(find.text('Mercredi · 21 h 30'), findsOneWidget);
+    expect(find.text('Belle journée'), findsOneWidget);
     expect(find.byTooltip('Retour'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(ReadScreen), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('les retours à la ligne sont affichés', (tester) async {
+    write('2026/12/a.md', 'première\nseconde\n');
+    await start(tester, folder: root.path);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(MarkdownBody),
+        matching: find.textContaining('première\nseconde', findRichText: true),
+      ),
+      findsOneWidget,
+    );
     await stop(tester);
   });
 
@@ -309,7 +336,13 @@ void main() {
     await settle(tester);
   }
 
-  final bodyField = find.widgetWithText(TextField, 'Texte');
+  Future<void> add(WidgetTester tester, String kind, String text) async {
+    await tap(tester, find.text('+ $kind'));
+    await tester.enterText(find.byKey(const Key('ajout')), text);
+    await tap(tester, find.text('Ajouter'));
+  }
+
+  final bodyField = find.byKey(const Key('texte'));
   File draftFile() => File(p.join(tmp.path, 'brouillon.json'));
 
   List<File> entries() => root
@@ -341,16 +374,10 @@ void main() {
     await start(tester, folder: root.path);
     await tap(tester, find.byTooltip('Nouvelle entrée'));
     await tester.enterText(bodyField, 'Bonjour');
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Étiquettes (séparées par des virgules)'),
-      'travail, sport,',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Personnes (séparées par des virgules)'),
-      'Sam',
-    );
+    await add(tester, 'étiquette', 'travail, sport,');
+    await add(tester, 'personne', 'Sam');
     await tap(tester, find.byTooltip('Humeur 4 sur 5'));
-    await tap(tester, find.text('Joindre un fichier'));
+    await tap(tester, find.byTooltip('Joindre un fichier'));
     await tap(tester, find.byTooltip('Enregistrer'));
 
     expect(find.byType(EditScreen), findsNothing);
@@ -362,6 +389,46 @@ void main() {
     expect(saved.date, matches(RegExp(r'T\d\d:\d\d:\d\d[+-]\d\d:\d\d$')));
     expect(saved.body, contains('note.pdf)'));
     expect(draftFile().existsSync(), isFalse);
+    await stop(tester);
+  });
+
+  testWidgets('les photos de fin de texte sont en vignettes', (tester) async {
+    write('2026/12/a/i.png', 'x');
+    write('2026/12/a/j.png', 'x');
+    write('2026/12/a.md', 'Texte\n\n![i](a/i.png)\n![j](a/j.png)\n');
+    await start(tester, folder: root.path);
+    await tap(tester, find.byType(ListTile));
+
+    expect(find.byType(Image), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byType(MarkdownBody),
+        matching: find.byType(Image),
+      ),
+      findsNothing,
+    );
+    // Ni répétées dans la liste des pièces jointes.
+    expect(find.text('i.png'), findsNothing);
+    await tap(tester, find.byTooltip('Agrandir i'));
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('compteur de mots, pastilles retirables, brouillon signalé', (
+    tester,
+  ) async {
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    expect(find.text('0 mot'), findsOneWidget);
+    await tester.enterText(bodyField, "Un jour d'hiver !\n![x](a/x.png)");
+    await add(tester, 'personne', 'Sam, Sam');
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(find.text('3 mots'), findsOneWidget);
+    expect(find.text('Brouillon enregistré'), findsOneWidget);
+    expect(find.widgetWithText(InputChip, 'Sam'), findsOneWidget);
+    await tap(tester, find.byTooltip('Retirer Sam'));
+    expect(find.widgetWithText(InputChip, 'Sam'), findsNothing);
     await stop(tester);
   });
 
@@ -507,7 +574,7 @@ void main() {
     await start(tester, folder: root.path);
     await tap(tester, find.byTooltip('Nouvelle entrée'));
     await tester.enterText(bodyField, 'Précieux');
-    await tap(tester, find.text('Joindre un fichier'));
+    await tap(tester, find.byTooltip('Joindre un fichier'));
     await tap(tester, find.byTooltip('Enregistrer'));
     expect(find.textContaining('Pièce jointe introuvable'), findsOneWidget);
     expect(draftFile().readAsStringSync(), contains('Précieux'));

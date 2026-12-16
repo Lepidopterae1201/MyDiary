@@ -9,6 +9,8 @@ import 'package:path/path.dart' as p;
 import '../drafts.dart';
 import '../entry.dart';
 import '../journal_store.dart';
+import '../theme.dart';
+import '../widgets.dart';
 import 'setup_screen.dart';
 
 /// ISO 8601 avec décalage, à la seconde : `toIso8601String` l'omet.
@@ -135,8 +137,9 @@ class _EditScreenState extends State<EditScreen> {
   Entry get _entry => _draft.entry;
 
   late final _body = TextEditingController(text: _entry.body);
-  late final _tags = TextEditingController(text: _entry.tags.join(', '));
-  late final _people = TextEditingController(text: _entry.people.join(', '));
+
+  /// Le brouillon sur disque contient tout ce qui est à l'écran.
+  bool _draftSaved = false;
 
   late final AppLifecycleListener _lifecycle;
   Timer? _timer;
@@ -172,8 +175,6 @@ class _EditScreenState extends State<EditScreen> {
     _timer?.cancel();
     _lifecycle.dispose();
     _body.dispose();
-    _tags.dispose();
-    _people.dispose();
     super.dispose();
   }
 
@@ -187,6 +188,8 @@ class _EditScreenState extends State<EditScreen> {
 
   void _changed() {
     _dirty = true;
+    // Aussi pour le compteur de mots.
+    setState(() => _draftSaved = false);
     _timer?.cancel();
     _timer = Timer(const Duration(seconds: 1), _flush);
   }
@@ -202,6 +205,7 @@ class _EditScreenState extends State<EditScreen> {
   Future<bool> _write() async {
     try {
       await widget.drafts.write(_draft);
+      if (mounted && !_dirty) setState(() => _draftSaved = true);
       return true;
     } catch (e) {
       _dirty = true;
@@ -275,25 +279,102 @@ class _EditScreenState extends State<EditScreen> {
     }
   }
 
-  List<String> _split(String text) => [
-    for (final part in text.split(','))
-      if (part.trim().isNotEmpty) part.trim(),
+  int get _words => _entry.body
+      .split('\n')
+      .where((line) => !line.startsWith('!['))
+      .expand((line) => line.split(RegExp(r'\s+')))
+      .where((word) => word.contains(RegExp(r'[\p{L}\p{N}]', unicode: true)))
+      .length;
+
+  /// Ajoute des étiquettes ou des personnes, séparées par des virgules.
+  Future<void> _addTo(
+    String kind,
+    List<String> list,
+    ValueSetter<List<String>> set,
+  ) async {
+    if (_busy) return;
+    var text = '';
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Ajouter : $kind'),
+        content: TextField(
+          key: const Key('ajout'),
+          autofocus: true,
+          textCapitalization: kind == 'personne'
+              ? TextCapitalization.words
+              : TextCapitalization.none,
+          decoration: const InputDecoration(
+            helperText: 'Plusieurs : séparez par des virgules',
+          ),
+          onChanged: (v) => text = v,
+          onSubmitted: (_) => Navigator.of(context).pop(true),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Ajouter'),
+          ),
+        ],
+      ),
+    );
+    if (added != true || !mounted) return;
+    final all = [...list];
+    for (final part in text.split(',')) {
+      final value = part.trim();
+      if (value.isNotEmpty && !all.contains(value)) all.add(value);
+    }
+    set(all);
+    _changed();
+  }
+
+  List<Widget> _chips(
+    String kind,
+    List<String> list,
+    ValueSetter<List<String>> set, {
+    Widget? avatar,
+    String prefix = '',
+  }) => [
+    for (final value in list)
+      InputChip(
+        avatar: avatar,
+        label: Text('$prefix$value'),
+        deleteButtonTooltipMessage: 'Retirer $value',
+        onDeleted: _busy
+            ? null
+            : () {
+                set([...list]..remove(value));
+                _changed();
+              },
+      ),
+    ActionChip(
+      label: Text('+ $kind'),
+      onPressed: () => _addTo(kind, list, set),
+    ),
   ];
 
-  /// Les listes ne sont redécoupées que si leur champ est modifié : une
-  /// étiquette contenant une virgule reste entière.
-  Widget _listField(
-    String label,
-    TextEditingController controller,
-    void Function(List<String>) set,
-  ) => TextField(
-    controller: controller,
-    readOnly: _busy,
-    decoration: InputDecoration(labelText: label),
-    onChanged: (text) {
-      set(_split(text));
-      _changed();
-    },
+  Widget _moodButton(int i) => IconButton(
+    tooltip: 'Humeur $i sur 5',
+    isSelected: _entry.mood == i,
+    style: IconButton.styleFrom(
+      backgroundColor: _entry.mood == i
+          ? Theme.of(context).colorScheme.surfaceContainerHighest
+          : null,
+      side: _entry.mood == i
+          ? BorderSide(color: Theme.of(context).colorScheme.primary, width: 2)
+          : null,
+    ),
+    onPressed: _busy
+        ? null
+        : () {
+            _entry.mood = _entry.mood == i ? null : i;
+            _changed();
+          },
+    icon: MoodFace(i),
   );
 
   @override
@@ -316,10 +397,17 @@ class _EditScreenState extends State<EditScreen> {
               onPressed: _leave,
               icon: const BackButtonIcon(),
             ),
-            title: Text(
-              _draft.path == null ? 'Nouvelle entrée' : 'Modifier l\'entrée',
-            ),
             actions: [
+              if (_draftSaved)
+                Center(
+                  child: Text(
+                    'Brouillon enregistré',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               IconButton(
                 tooltip: 'Enregistrer',
                 onPressed: _busy ? null : _save,
@@ -327,87 +415,113 @@ class _EditScreenState extends State<EditScreen> {
               ),
             ],
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 16,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    const Text('Humeur'),
-                    for (var i = 1; i <= 5; i++)
-                      ChoiceChip(
-                        label: Text('$i'),
-                        tooltip: 'Humeur $i sur 5',
-                        selected: _entry.mood == i,
-                        onSelected: _busy
-                            ? null
-                            : (selected) {
-                                setState(
-                                  () => _entry.mood = selected ? i : null,
-                                );
+          body: Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(28, 8, 28, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: contentWidth),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 20,
+                        children: [
+                          DateHeader(_entry.date, fallback: 'Entrée'),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              for (var i = 1; i <= 5; i++) _moodButton(i),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ..._chips(
+                                'étiquette',
+                                _entry.tags,
+                                (v) => _entry.tags = v,
+                                prefix: '#',
+                              ),
+                              ..._chips(
+                                'personne',
+                                _entry.people,
+                                (v) => _entry.people = v,
+                                avatar: personIcon,
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 1),
+                          Semantics(
+                            label: 'Texte',
+                            child: TextField(
+                              key: const Key('texte'),
+                              controller: _body,
+                              readOnly: _busy,
+                              autofocus: true,
+                              minLines: 10,
+                              maxLines: null,
+                              textCapitalization: TextCapitalization.sentences,
+                              style: proseStyle(context),
+                              decoration: const InputDecoration.collapsed(
+                                hintText: 'Racontez votre journée…',
+                              ),
+                              onChanged: (text) {
+                                _entry.body = text;
                                 _changed();
                               },
+                            ),
+                          ),
+                          for (final (i, path) in _draft.attachments.indexed)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.attach_file),
+                              title: Text(p.basename(path)),
+                              subtitle: File(path).existsSync()
+                                  ? null
+                                  : const Text('Fichier introuvable'),
+                              trailing: IconButton(
+                                tooltip: 'Retirer ${p.basename(path)}',
+                                icon: const Icon(Icons.close),
+                                onPressed: _busy
+                                    ? null
+                                    : () {
+                                        _draft.attachments.removeAt(i);
+                                        _changed();
+                                      },
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-                _listField(
-                  'Étiquettes (séparées par des virgules)',
-                  _tags,
-                  (v) => _entry.tags = v,
-                ),
-                _listField(
-                  'Personnes (séparées par des virgules)',
-                  _people,
-                  (v) => _entry.people = v,
-                ),
-                TextField(
-                  controller: _body,
-                  readOnly: _busy,
-                  autofocus: true,
-                  minLines: 10,
-                  maxLines: null,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Texte',
-                    alignLabelWithHint: true,
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (text) {
-                    _entry.body = text;
-                    _changed();
-                  },
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : _attach,
-                    icon: const Icon(Icons.attach_file),
-                    label: const Text('Joindre un fichier'),
-                  ),
-                ),
-                for (final (i, path) in _draft.attachments.indexed)
-                  ListTile(
-                    title: Text(p.basename(path)),
-                    subtitle: File(path).existsSync()
-                        ? null
-                        : const Text('Fichier introuvable'),
-                    trailing: IconButton(
-                      tooltip: 'Retirer ${p.basename(path)}',
-                      icon: const Icon(Icons.close),
-                      onPressed: _busy
-                          ? null
-                          : () {
-                              setState(() => _draft.attachments.removeAt(i));
-                              _changed();
-                            },
                     ),
                   ),
-              ],
-            ),
+                ),
+              ),
+              const Divider(height: 1),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 24, 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton(
+                        tooltip: 'Joindre un fichier',
+                        onPressed: _busy ? null : _attach,
+                        icon: const Icon(Icons.attach_file),
+                      ),
+                      Text(
+                        '$_words ${_words > 1 ? 'mots' : 'mot'}',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -12,8 +12,9 @@ import 'package:path/path.dart' as p;
 import '../drafts.dart';
 import '../entry.dart';
 import '../journal_store.dart';
+import '../theme.dart';
+import '../widgets.dart';
 import 'edit_screen.dart';
-import 'list_screen.dart';
 import 'setup_screen.dart';
 
 /// Le fichier désigné par [uri] s'il est relatif et reste dans [dir], liens
@@ -151,7 +152,6 @@ class _ReadScreenState extends State<ReadScreen> {
           future: _loaded,
           builder: (context, snapshot) {
             final data = snapshot.data;
-            final date = data?.$1.date ?? '';
             return Scaffold(
               appBar: AppBar(
                 leading: IconButton(
@@ -159,7 +159,6 @@ class _ReadScreenState extends State<ReadScreen> {
                   onPressed: back,
                   icon: const BackButtonIcon(),
                 ),
-                title: Text(date.isEmpty ? widget.title : formatDate(date)),
                 actions: [
                   if (data != null && !data.$1.raw)
                     IconButton(
@@ -179,11 +178,18 @@ class _ReadScreenState extends State<ReadScreen> {
                   : data == null
                   ? const SizedBox()
                   : SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 16,
-                        children: _content(context, data.$1, data.$2),
+                      padding: const EdgeInsets.fromLTRB(28, 8, 28, 32),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: contentWidth,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 22,
+                            children: _content(context, data.$1, data.$2),
+                          ),
+                        ),
                       ),
                     ),
             );
@@ -198,52 +204,163 @@ class _ReadScreenState extends State<ReadScreen> {
     Entry entry,
     List<File> attachments,
   ) {
-    if (entry.raw) return [Text(entry.body)];
+    if (entry.raw) {
+      return [DateHeader('', fallback: widget.title), Text(entry.body)];
+    }
     final theme = Theme.of(context);
     final dir = p.join(widget.store.root.path, p.dirname(_path));
+    final (text, photos) = splitPhotos(entry.body);
+    final shown = {
+      for (final (_, src) in photos) ?localImage(dir, Uri.parse(src))?.path,
+    };
+    final others = [
+      for (final f in attachments)
+        if (!shown.contains(_real(f))) f,
+    ];
+    final mood = entry.mood;
     return [
-      if (entry.mood != null) Text('Humeur : ${entry.mood}/5'),
+      DateHeader(entry.date, fallback: widget.title),
+      if (mood != null || entry.tags.isNotEmpty || entry.people.isNotEmpty)
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (mood != null) ...[
+              MoodFace(mood),
+              Text(
+                moodLabels[mood - 1],
+                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
+            for (final t in entry.tags) Chip(label: Text('#$t')),
+            for (final name in entry.people)
+              Chip(avatar: personIcon, label: Text(name)),
+          ],
+        ),
+      const Divider(height: 1),
       fm.Theme(
         data: fm.ThemeData(
           brightness: theme.brightness,
           colorSchemeSeed: theme.colorScheme.primary,
         ),
         // Sans `onTapLink`, toucher un lien n'ouvre rien.
-        child: MarkdownBody(
-          data: entry.body,
-          imageBuilder: (uri, title, alt) {
-            final missing = Text('[image non affichée : ${alt ?? ''}]');
-            final file = localImage(dir, uri);
-            if (file == null) return missing;
-            return Image.file(
-              file,
-              // Une photo en pleine taille peut saturer la mémoire.
-              cacheWidth:
-                  (MediaQuery.sizeOf(context).width *
-                          MediaQuery.devicePixelRatioOf(context))
-                      .round(),
-              semanticLabel: alt,
-              errorBuilder: (_, _, _) => missing,
-            );
-          },
+        child: Builder(
+          builder: (inner) => MarkdownBody(
+            data: text,
+            // Un journal s'écrit ligne à ligne : chaque retour est gardé.
+            softLineBreak: true,
+            styleSheet: MarkdownStyleSheet.fromTheme(
+              fm.Theme.of(inner),
+            ).copyWith(p: proseStyle(context), listBullet: proseStyle(context)),
+            imageBuilder: (uri, title, alt) =>
+                _image(context, localImage(dir, uri), alt),
+          ),
         ),
       ),
-      if (entry.tags.isNotEmpty)
-        _group('Étiquettes', [for (final t in entry.tags) Text('#$t')]),
-      if (entry.people.isNotEmpty)
-        _group('Personnes', [for (final name in entry.people) Text(name)]),
-      if (attachments.isNotEmpty)
-        _group('Pièces jointes', [
-          for (final f in attachments) Text(p.basename(f.path)),
-        ]),
+      if (photos.isNotEmpty)
+        LayoutBuilder(
+          builder: (context, box) => Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final (alt, src) in photos)
+                SizedBox(
+                  width: photos.length == 1
+                      ? box.maxWidth
+                      : (box.maxWidth - 10) / 2,
+                  height: photos.length == 1 ? 240 : 140,
+                  child: _thumbnail(context, dir, alt, src),
+                ),
+            ],
+          ),
+        ),
+      if (others.isNotEmpty)
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final f in others)
+              Chip(
+                avatar: const Icon(Icons.attach_file, size: 18),
+                label: Text(p.basename(f.path)),
+              ),
+          ],
+        ),
     ];
   }
 
-  Widget _group(String label, List<Widget> items) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(label, style: Theme.of(context).textTheme.labelLarge),
-      Wrap(spacing: 12, runSpacing: 4, children: items),
-    ],
-  );
+  String _real(File f) {
+    try {
+      return f.resolveSymbolicLinksSync();
+    } on FileSystemException {
+      return f.path;
+    }
+  }
+
+  Widget _image(BuildContext context, File? file, String? alt, {BoxFit? fit}) {
+    final missing = Text('[image non affichée : ${alt ?? ''}]');
+    if (file == null) return missing;
+    return Image.file(
+      file,
+      fit: fit,
+      // Une photo en pleine taille peut saturer la mémoire.
+      cacheWidth:
+          (MediaQuery.sizeOf(context).width *
+                  MediaQuery.devicePixelRatioOf(context))
+              .round(),
+      semanticLabel: alt,
+      errorBuilder: (_, _, _) => missing,
+    );
+  }
+
+  Widget _thumbnail(BuildContext context, String dir, String alt, String src) {
+    final file = localImage(dir, Uri.parse(src));
+    final image = ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: _image(context, file, alt, fit: BoxFit.cover),
+    );
+    if (file == null) return image;
+    // La vignette recadre : toucher montre la photo entière.
+    return Tooltip(
+      message: 'Agrandir $alt',
+      child: InkWell(
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (context) => Dialog.fullscreen(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: InteractiveViewer(child: _image(context, file, alt)),
+                ),
+                const SafeArea(child: CloseButton()),
+              ],
+            ),
+          ),
+        ),
+        child: image,
+      ),
+    );
+  }
+}
+
+final _photoLine = RegExp(r'^!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\)[ \t]*$');
+
+/// Sépare du texte les images seules sur leur ligne à la fin de l'entrée
+/// (là où l'appli les ajoute) : elles s'affichent en vignettes.
+(String, List<(String, String)>) splitPhotos(String body) {
+  final lines = body.split('\n');
+  final photos = <(String, String)>[];
+  while (lines.isNotEmpty) {
+    final line = lines.last.trimRight();
+    final m = _photoLine.firstMatch(line);
+    if (m != null && Uri.tryParse(m[2]!) != null) {
+      final alt = m[1]!.replaceAllMapped(RegExp(r'\\(.)'), (x) => x[1]!);
+      photos.insert(0, (alt, m[2]!));
+    } else if (line.isNotEmpty) {
+      break;
+    }
+    lines.removeLast();
+  }
+  return (lines.join('\n'), photos);
 }

@@ -9,6 +9,7 @@ import 'journal_index.dart';
 import 'journal_store.dart';
 import 'screens/list_screen.dart';
 import 'screens/setup_screen.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,20 +73,13 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
     }
   }
 
-  ThemeData _theme(Brightness brightness) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: Colors.teal,
-      brightness: brightness,
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final folder = _folder;
     return MaterialApp(
       title: 'MyDiary',
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      theme: carnetTheme(Brightness.light),
+      darkTheme: carnetTheme(Brightness.dark),
       home: folder == null
           ? SetupScreen(onChoose: _choose)
           : ListScreen(
