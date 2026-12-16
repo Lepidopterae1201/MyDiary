@@ -110,6 +110,8 @@ class _ListScreenState extends State<ListScreen> {
     // Un double appui ouvrirait deux éditeurs sur le même brouillon.
     if (_opening) return;
     _opening = true;
+    // Sinon Android rouvre le clavier au retour.
+    _searchFocus.unfocus();
     try {
       final result = await openEditor(
         context,
@@ -226,11 +228,19 @@ class _ListScreenState extends State<ListScreen> {
                             ),
                           ),
                         )
-                      else
+                      else ...[
                         SliverList.builder(
                           itemCount: found.length,
                           itemBuilder: (context, i) => _row(found[i]),
                         ),
+                        // La dernière entrée passe au-dessus du bouton (56 et
+                        // ses marges) et de la barre du système.
+                        SliverPadding(
+                          padding: EdgeInsets.only(
+                            bottom: 88 + MediaQuery.paddingOf(context).bottom,
+                          ),
+                        ),
+                      ],
                     ],
                   );
                 },

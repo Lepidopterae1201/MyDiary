@@ -917,4 +917,40 @@ void main() {
     expect(searchFocused(tester), isTrue);
     await stop(tester);
   });
+
+  testWidgets('la dernière entrée reste au-dessus du bouton et de la barre', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+    addTearDown(tester.view.reset);
+    for (var i = 10; i < 25; i++) {
+      write('2026/12/$i.md', '---\ndate: 2026-12-$i\n---\nJour $i\n');
+    }
+    await start(tester, folder: root.path);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+
+    final last = tester.getRect(find.widgetWithText(ListTile, 'Jour 10'));
+    final button = tester.getRect(find.byType(FloatingActionButton));
+    expect(button.bottom, lessThanOrEqualTo(700 - 48));
+    expect(last.bottom, lessThanOrEqualTo(button.top));
+    await stop(tester);
+  });
+
+  testWidgets('revenir de l\'éditeur ne rouvre pas le clavier', (tester) async {
+    await start(tester, folder: root.path);
+    write('2026/12/a.md', entry);
+    await resume(tester);
+    await tester.enterText(search, 'belle');
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tap(tester, find.byTooltip('Retour'));
+
+    expect(searchFocused(tester), isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await stop(tester);
+  });
 }
