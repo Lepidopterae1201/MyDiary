@@ -1,0 +1,206 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_diary/entry.dart';
+import 'package:my_diary/journal_store.dart';
+
+void main() {
+  late Directory tmp;
+  late Directory root;
+  late JournalStore store;
+  final now = DateTime(2026, 12, 16, 21, 30, 45);
+  const first = '2026/12/2026-12-16-213045.md';
+
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('journal');
+    root = Directory('${tmp.path}/journal')..createSync();
+    store = JournalStore(root);
+  });
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  Entry entry(String body) => Entry(date: '', body: body);
+  File file(String path) => File('${root.path}/$path');
+  File source(String path, String content) => File('${tmp.path}/$path')
+    ..createSync(recursive: true)
+    ..writeAsStringSync(content);
+  List<String> everything() =>
+      root.listSync(recursive: true).map((f) => f.path).toList()..sort();
+
+  test('deux entrées à la même seconde', () async {
+    final a = await store.save(entry: entry('un'), now: now);
+    final b = await store.save(entry: entry('deux'), now: now);
+    expect(a, (path: first, conflict: false));
+    expect(b.path, '2026/12/2026-12-16-213045-2.md');
+    expect(await store.read(a.path), '---\n---\nun');
+    expect(await store.read(b.path), '---\n---\ndeux');
+    expect(everything().where((f) => f.endsWith('.tmp')), isEmpty);
+  });
+
+  test('modification sans conflit : même fichier réécrit', () async {
+    final a = await store.save(entry: entry('un'), now: now);
+    final original = await store.read(a.path);
+    final b = await store.save(
+      entry: entry('deux'),
+      now: now,
+      path: a.path,
+      original: original,
+    );
+    expect(b, (path: first, conflict: false));
+    expect(await store.read(a.path), '---\n---\ndeux');
+  });
+
+  test('modification concurrente', () async {
+    final a = await store.save(entry: entry('un'), now: now);
+    final original = await store.read(a.path);
+    file(a.path).writeAsStringSync('ailleurs');
+    final b = await store.save(
+      entry: entry('deux'),
+      now: now,
+      path: a.path,
+      original: original,
+    );
+    expect(b.conflict, isTrue);
+    expect(b.path, isNot(a.path));
+    expect(await store.read(a.path), 'ailleurs');
+    expect(await store.read(b.path), '---\n---\ndeux');
+  });
+
+  test('fichier disparu ou illisible : nouvelle entrée', () async {
+    final gone = await store.save(
+      entry: entry('x'),
+      now: now,
+      path: 'ancien.md',
+      original: 'o',
+    );
+    expect(gone.conflict, isTrue);
+    expect(file('ancien.md').existsSync(), isFalse);
+    file('latin1.md').writeAsBytesSync([0xe9]);
+    final bad = await store.save(
+      entry: entry('y'),
+      now: now,
+      path: 'latin1.md',
+      original: 'o',
+    );
+    expect(bad.conflict, isTrue);
+    expect(file('latin1.md').readAsBytesSync(), [0xe9]);
+  });
+
+  test('entrée raw jamais réécrite', () async {
+    const src = '---\ncassé';
+    file('r.md').writeAsStringSync(src);
+    for (final e in [parseEntry(src), entry('remplacé')]) {
+      await expectLater(
+        store.save(entry: e, now: now, path: 'r.md', original: src),
+        throwsStateError,
+      );
+    }
+    expect(file('r.md').readAsStringSync(), src);
+    expect(everything(), hasLength(1));
+  });
+
+  test('path sans original', () async {
+    await expectLater(
+      store.save(entry: entry('x'), now: now, path: first),
+      throwsArgumentError,
+    );
+    expect(everything(), isEmpty);
+  });
+
+  test('dossier du journal absent : jamais créé', () async {
+    root.deleteSync();
+    await expectLater(
+      store.save(entry: entry('x'), now: now),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(store.listEntries, throwsA(isA<FileSystemException>()));
+    expect(root.existsSync(), isFalse);
+  });
+
+  test('pièce jointe', () async {
+    final a = source('a/photo.jpg', 'A');
+    final b = source('b/photo.jpg', 'B');
+    final doc = source('note [1] (v).pdf', 'C');
+    final e = entry('Texte');
+    final r = await store.save(entry: e, now: now, attachments: [a, b, doc]);
+    expect(a.readAsStringSync(), 'A');
+    expect(e.body, 'Texte');
+    expect(
+      store.attachmentsOf(r.path).map((f) => f.readAsStringSync()),
+      unorderedEquals(['A', 'B', 'C']),
+    );
+    const dir = '2026-12-16-213045';
+    expect(
+      await store.read(r.path),
+      '---\n---\nTexte\n\n'
+      '![photo.jpg]($dir/photo.jpg)\n'
+      '![photo-2.jpg]($dir/photo-2.jpg)\n'
+      '[note \\[1\\] (v).pdf]($dir/note%20%5B1%5D%20%28v%29.pdf)\n',
+    );
+    // Ajout à une entrée existante : l'homonyme n'est pas écrasé.
+    await store.save(
+      entry: parseEntry(await store.read(r.path)),
+      now: now,
+      path: r.path,
+      original: await store.read(r.path),
+      attachments: [b],
+    );
+    expect(store.attachmentsOf(r.path), hasLength(4));
+    expect(file('2026/12/$dir/photo.jpg').readAsStringSync(), 'A');
+  });
+
+  test('pièce jointe disparue', () async {
+    final a = await store.save(entry: entry('un'), now: now);
+    final original = await store.read(a.path);
+    final before = everything();
+    final files = [source('ok.txt', 'ok'), File('${tmp.path}/parti.jpg')];
+    for (final path in [null, a.path]) {
+      await expectLater(
+        store.save(
+          entry: entry('deux'),
+          now: now,
+          path: path,
+          original: path == null ? null : original,
+          attachments: files,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+    }
+    expect(everything(), before);
+    expect(await store.read(a.path), original);
+  });
+
+  test('suppression', () async {
+    const trash = '.corbeille/2026/12';
+    final att = source('photo.jpg', 'A');
+    await store.save(entry: entry('un'), now: now, attachments: [att]);
+    await store.delete(first);
+    await store.save(entry: entry('deux'), now: now, attachments: [att]);
+    await store.delete(first);
+    expect(store.listEntries(), isEmpty);
+    expect(file(first).existsSync(), isFalse);
+    expect(store.attachmentsOf(first), isEmpty);
+    for (final (stem, body) in [
+      ('2026-12-16-213045', 'un'),
+      ('2026-12-16-213045-2', 'deux'),
+    ]) {
+      expect(file('$trash/$stem.md').readAsStringSync(), contains(body));
+      expect(file('$trash/$stem/photo.jpg').readAsStringSync(), 'A');
+    }
+    await expectLater(store.delete(first), throwsA(isA<FileSystemException>()));
+  });
+
+  test('liste', () {
+    for (final path in [
+      first,
+      '2026/12/x.sync-conflict-1.md',
+      '.corbeille/2026/12/a.md',
+      '.stfolder/b.md',
+      '2026/12/.c.md',
+      '2026/12/.d.md.tmp',
+      '2026/12/photo.jpg',
+    ]) {
+      file(path).createSync(recursive: true);
+    }
+    expect(store.listEntries(), [first, '2026/12/x.sync-conflict-1.md']);
+  });
+}
