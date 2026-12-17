@@ -254,7 +254,8 @@ class _Discard implements Sink<List<int>> {
 /// Lecteur (`C:`), flux NTFS, nom de périphérique, point ou espace final :
 /// Windows écrirait ailleurs ou nulle part.
 final _windowsBad = RegExp(
-  r'[<>:"|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$',
+  r'[<>:"|?*\x00-\x1f]|[. ]$'
+  r'|^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\..*)?$',
   caseSensitive: false,
 );
 

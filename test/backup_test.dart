@@ -182,7 +182,16 @@ void main() {
       [text('a.md/b')],
       // Lecteur, flux NTFS, nom réservé ou point final : autre chemin écrit.
       if (Platform.isWindows)
-        for (final name in ['a:b', 'NUL', 'b/con.md', 'x.', 'b/x '])
+        for (final name in [
+          'a:b',
+          'NUL',
+          'b/con.md',
+          'nul .md',
+          'COM¹',
+          'conin\$.txt',
+          'x.',
+          'b/x ',
+        ])
           [text(name)],
     ]) {
       await expectRefused(forged(bad));
