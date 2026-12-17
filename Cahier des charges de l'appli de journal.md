@@ -50,7 +50,7 @@ Une appli de journal personnelle, sur Android et PC, qui fonctionne hors ligne e
 
 | Source | Ce qu’on récupère | Comment |
 | --- | --- | --- |
-| Agenda Proton | Événements du jour | Lien de partage ICS en lecture seule ([abonnement payant](https://proton.me/support/share-calendar), inclus dans mon offre Family à confirmer) |
+| Agenda (Proton ou Google) | Événements du jour | Lien ICS en lecture seule : partage Proton ([abonnement payant](https://proton.me/support/share-calendar), inclus dans mon offre Family à confirmer) ou adresse secrète iCal de Google Agenda |
 | Galerie | Photos du jour | Accès aux médias Android |
 | Météo et température | Conditions au lieu de l’entrée | Service météo, par exemple Open-Meteo |
 | Phases lunaires | Phase du jour | Calcul dans l’appli |
@@ -58,7 +58,7 @@ Une appli de journal personnelle, sur Android et PC, qui fonctionne hors ligne e
 | GitHub | Activité du jour | API GitHub avec jeton personnel |
 | MyLudo | Collection ou parties | Import d’un export, s’il existe (à vérifier) |
 
-Le lien ICS de Proton donne accès à l’agenda : il se stocke comme un mot de passe, au même titre que le jeton GitHub.
+Le lien ICS de l’agenda donne accès à l’agenda : il se stocke comme un mot de passe, au même titre que le jeton GitHub.
 
 ## Choix techniques
 
@@ -79,4 +79,4 @@ Chaque étape doit être utilisable et testée avant la suivante.
 3. Synchronisation entre le téléphone et le PC, avec chiffrement et conflits.
 4. Modèles, personnalisation, rappels, statistiques et souvenirs.
 5. Météo, carte et phases lunaires.
-6. Galerie, agenda, temps d’écran, GitHub, puis MyLudo.
+6. Galerie, agenda (Proton et Google), temps d’écran, GitHub, puis MyLudo.
