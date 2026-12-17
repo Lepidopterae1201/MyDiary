@@ -227,6 +227,45 @@ void main() {
     expect(trashed(copy.replaceFirst('.md', '-2.md')), theirs);
   });
 
+  group('liens symboliques : rien d\'extérieur n\'entre dans le journal', () {
+    late Directory outside;
+    setUp(() {
+      outside = Directory.systemTemp.createTempSync('secret');
+      File('${outside.path}/cle').writeAsStringSync('secret');
+    });
+    tearDown(() => outside.deleteSync(recursive: true));
+
+    void linkFolder() {
+      Directory('${root.path}/$dir/$name').deleteSync(recursive: true);
+      Link('${root.path}/$dir/$name').createSync(outside.path);
+    }
+
+    test('garder les deux, dossier de pièces jointes lié', () async {
+      linkFolder();
+      await resolve(Keep.both);
+      expect(file('$dir/$name-2/cle').existsSync(), isFalse);
+      // Aucune copie, donc les liens du texte restent ceux d'origine.
+      expect(text('$dir/$name-2.md'), theirs);
+    });
+
+    test('supprimer, dossier de pièces jointes lié et partagé', () async {
+      linkFolder();
+      await store.delete(original);
+      expect(file('.corbeille/$dir/$name/cle').existsSync(), isFalse);
+    });
+
+    test('garder la copie, original lié : refusé', () async {
+      file(original).deleteSync();
+      Link('${root.path}/$original').createSync('${outside.path}/cle');
+      await expectLater(
+        resolve(Keep.copy, seen: 'secret'),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(file('.corbeille/$original').existsSync(), isFalse);
+      expect(text(copy), theirs);
+    });
+  });
+
   test('.stignore créé avec (?d)*.tmp s\'il manque', () {
     store.createStignore();
     expect(text('.stignore'), '(?d)*.tmp\n');

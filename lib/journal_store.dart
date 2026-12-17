@@ -306,10 +306,10 @@ class JournalStore {
     final folder = _folder(path);
     if (folder.existsSync()) {
       final trashed = '${p.withoutExtension(target.path)}${_suffix(path)}';
-      if (shared) {
-        _copyFolder(folder, Directory(trashed));
-      } else {
+      if (!shared) {
         folder.renameSync(trashed);
+      } else if (_isRealDir(folder)) {
+        _copyFolder(folder, Directory(trashed));
       }
     }
   }
@@ -356,6 +356,11 @@ class JournalStore {
     folder: true,
   );
 
+  /// Faux pour un lien : le copier ferait entrer sa cible dans le journal.
+  static bool _isRealDir(Directory dir) =>
+      FileSystemEntity.typeSync(dir.path, followLinks: false) ==
+      FileSystemEntityType.directory;
+
   /// [to] doit être un nom libre : la copie y remplacerait les homonymes.
   void _copyFolder(Directory from, Directory to) {
     to.createSync();
@@ -401,6 +406,10 @@ class JournalStore {
   /// L'original est copié en corbeille puis remplacé d'un seul renommage :
   /// interrompu, les deux textes restent en place.
   void _replaceOriginal(Conflict c) {
+    // Lire un lien copierait sa cible dans la corbeille, donc dans le journal.
+    if (FileSystemEntity.isLinkSync(_file(c.original).path)) {
+      throw FileSystemException('L\'entrée est un lien', c.original);
+    }
     final trashed = _reserveTrash(c.original);
     try {
       // Sur disque avant que le renommage ne remplace l'original.
@@ -447,7 +456,7 @@ class JournalStore {
     try {
       final path = p.normalize(p.join(parent, p.basename(reserved.path)));
       final from = _folder(c.original);
-      if (from.existsSync()) {
+      if (_isRealDir(from)) {
         final to = _folder(path);
         _hideFromGallery();
         _copyFolder(from, to);
