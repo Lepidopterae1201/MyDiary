@@ -3151,5 +3151,27 @@ void main() {
       );
       await stop(tester);
     });
+
+    testWidgets('semaines de signes opposés : pas de plantage', (tester) async {
+      write('.mydiary/journal.yaml', config);
+      day(now, '{"Dépenses": 20}', 'a');
+      day(now.subtract(const Duration(days: 14)), '{"Dépenses": -5}', 'b');
+      await open(tester);
+      await tap(tester, find.text('3 mois'));
+      expect(tester.takeException(), isNull);
+      await stop(tester);
+    });
+
+    testWidgets('dossier des suivis illisible : message', (tester) async {
+      write('.mydiary/journal.yaml', config);
+      // Sans droit de lecture, la liste du dossier lève FileSystemException.
+      final dir = p.join(root.path, '.mydiary');
+      Process.runSync('chmod', ['000', dir]);
+      addTearDown(() => Process.runSync('chmod', ['755', dir]));
+      await open(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('illisible'), findsOneWidget);
+      await stop(tester);
+    });
   });
 }

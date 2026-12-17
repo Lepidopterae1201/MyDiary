@@ -34,6 +34,8 @@ class _StatsScreenState extends State<StatsScreen> {
       _error =
           'Le fichier des suivis est illisible : corrigez-le dans '
           'Réglages, Suivis.';
+    } on FileSystemException {
+      _error = 'Le dossier des suivis est illisible.';
     }
   }
 
@@ -178,7 +180,7 @@ class _Bars extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 0.5),
                           child: FractionallySizedBox(
-                            heightFactor: max == 0 ? 0 : v / max,
+                            heightFactor: max <= 0 || v <= 0 ? 0 : v / max,
                             child: ColoredBox(color: color),
                           ),
                         ),
