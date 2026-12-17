@@ -224,6 +224,8 @@ class _ConflictScreenState extends State<ConflictScreen> {
                 Chip(avatar: personIcon, label: _label(name)),
             ],
           ),
+          // Sans unités : `journal.yaml` peut être illisible ou en conflit.
+          TrackerValues(values: entry.trackers),
           for (final MapEntry(:key, :value) in entry.extra.entries)
             Text('$key: ${jsonEncode(value)}'),
           const Divider(height: 1),

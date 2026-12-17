@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../drafts.dart';
 import '../entry.dart';
 import '../journal_index.dart';
+import '../journal_settings.dart';
 import '../journal_store.dart';
 import '../search.dart';
 import '../theme.dart';
@@ -85,6 +86,13 @@ Future<SaveResult?> openEditor(
   } catch (e) {
     debugPrint('Index illisible : $e');
   }
+  // Sans la liste, les valeurs de l'entrée restent affichées et gardées.
+  var trackers = <Tracker>[];
+  try {
+    trackers = JournalSettings(store.root).read().trackers;
+  } catch (e) {
+    say('Liste des suivis illisible.');
+  }
   if (!context.mounted) return null;
   final initial = draft;
   final result = await Navigator.of(context).push(
@@ -96,6 +104,7 @@ Future<SaveResult?> openEditor(
         draft: initial,
         tags: distinct(rows.expand((r) => r.tags)),
         people: distinct(rows.expand((r) => r.people)),
+        trackers: trackers,
       ),
     ),
   );
@@ -138,6 +147,7 @@ class EditScreen extends StatefulWidget {
     required this.draft,
     this.tags = const [],
     this.people = const [],
+    this.trackers = const [],
   });
 
   final JournalStore store;
@@ -149,6 +159,9 @@ class EditScreen extends StatefulWidget {
   final List<String> tags;
   final List<String> people;
 
+  /// Suivis définis dans `journal.yaml`.
+  final List<Tracker> trackers;
+
   @override
   State<EditScreen> createState() => _EditScreenState();
 }
@@ -158,6 +171,27 @@ class _EditScreenState extends State<EditScreen> {
   Entry get _entry => _draft.entry;
 
   late final _body = TextEditingController(text: _entry.body);
+
+  /// Les suivis définis, puis les valeurs sans définition, gardées telles
+  /// quelles.
+  late final List<Tracker> _trackers = [
+    ...widget.trackers,
+    for (final MapEntry(:key, :value) in _entry.trackers.entries)
+      if (!widget.trackers.any((t) => t.name == key))
+        Tracker(
+          name: key,
+          type: value is num ? TrackerType.number : TrackerType.text,
+        ),
+  ];
+  late final _trackerFields = {
+    for (final t in _trackers)
+      t.name: TextEditingController(
+        text: switch (_entry.trackers[t.name]) {
+          final num n => formatNumber(n),
+          final v => v?.toString() ?? '',
+        },
+      ),
+  };
 
   /// Le brouillon sur disque contient tout ce qui est à l'écran.
   bool _draftSaved = false;
@@ -196,6 +230,9 @@ class _EditScreenState extends State<EditScreen> {
     _timer?.cancel();
     _lifecycle.dispose();
     _body.dispose();
+    for (final c in _trackerFields.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -290,8 +327,11 @@ class _EditScreenState extends State<EditScreen> {
     // Le brouillon d'abord, au cas où l'appli serait tuée pendant la suite.
     await _flush();
     final missing = _draft.attachments.where((a) => !File(a).existsSync());
+    final notNumber = _notNumber;
     SaveResult? result;
-    if (missing.isNotEmpty) {
+    if (notNumber != null) {
+      _say('« $notNumber » n\'est pas un nombre.');
+    } else if (missing.isNotEmpty) {
       _say(
         'Pièce jointe introuvable : ${missing.map(p.basename).join(', ')}. '
         'Retirez-la pour enregistrer.',
@@ -323,6 +363,48 @@ class _EditScreenState extends State<EditScreen> {
     }
     if (mounted) Navigator.of(context).pop(result);
   }
+
+  /// Un suivi nombre dont la saisie n'est pas un nombre. Une valeur déjà
+  /// dans le fichier, inchangée, ne bloque pas : l'auteur ne l'a pas tapée.
+  String? get _notNumber {
+    final before = _draft.original == null
+        ? const <String, Object>{}
+        : parseEntry(_draft.original!).trackers;
+    for (final t in widget.trackers) {
+      final value = _entry.trackers[t.name];
+      if (t.type == TrackerType.number &&
+          value is String &&
+          value != before[t.name]) {
+        return t.name;
+      }
+    }
+    return null;
+  }
+
+  /// Une saisie illisible reste du texte : elle n'est pas perdue.
+  void _setTracker(Tracker t, String text) {
+    final typed = text.trim();
+    if (typed.isEmpty) {
+      _entry.trackers.remove(t.name);
+    } else {
+      _entry.trackers[t.name] = t.type == TrackerType.number
+          ? parseNumber(typed) ?? typed
+          : typed;
+    }
+    _changed();
+  }
+
+  Widget _trackerField(Tracker t) => TextField(
+    key: Key('suivi-${t.name}'),
+    controller: _trackerFields[t.name],
+    readOnly: _busy,
+    keyboardType: t.type == TrackerType.number
+        ? const TextInputType.numberWithOptions(signed: true, decimal: true)
+        : TextInputType.text,
+    textCapitalization: TextCapitalization.sentences,
+    decoration: InputDecoration(labelText: t.name, suffixText: t.unit),
+    onChanged: (text) => _setTracker(t, text),
+  );
 
   Future<void> _attach() async {
     if (_picking) return;
@@ -554,6 +636,7 @@ class _EditScreenState extends State<EditScreen> {
                               ),
                             ],
                           ),
+                          ..._trackers.map(_trackerField),
                           const Divider(height: 1),
                           Semantics(
                             label: 'Texte',

@@ -22,6 +22,7 @@ import 'package:my_diary/screens/lock_screen.dart';
 import 'package:my_diary/screens/read_screen.dart';
 import 'package:my_diary/screens/settings_screen.dart';
 import 'package:my_diary/screens/setup_screen.dart';
+import 'package:my_diary/widgets.dart';
 import 'package:path/path.dart' as p;
 
 class FakeDevice extends Device {
@@ -2036,6 +2037,126 @@ void main() {
     );
   });
 
+  group('suivis', () {
+    const config =
+        'suivis:\n'
+        '  - {nom: Dépenses, type: nombre, unite: "€"}\n'
+        '  - {nom: Sport, type: nombre, unite: min}\n'
+        '  - {nom: Repas, type: texte}\n';
+    Finder field(String name) => find.byKey(Key('suivi-$name'));
+
+    test('parseNumber accepte la virgule, refuse le reste', () {
+      expect(parseNumber('12,50'), 12.5);
+      expect(parseNumber('1 234,5'), 1234.5);
+      expect(parseNumber('1\u00A0234,5'), 1234.5);
+      expect(parseNumber('1\u202F234,5'), 1234.5);
+      expect(parseNumber('45'), isA<int>().having((n) => n, 'valeur', 45));
+      expect(parseNumber('12,'), 12);
+      expect(parseNumber('-3.5'), -3.5);
+      for (final bad in ['', ' ', 'abc', '1e999', 'NaN', 'Infinity', '1,2,3']) {
+        expect(parseNumber(bad), isNull, reason: bad);
+      }
+      expect(formatNumber(12.5), '12,5');
+      expect(formatNumber(12.0), '12');
+      expect(formatNumber(45), '45');
+    });
+
+    testWidgets('saisie enregistrée, champ vidé retiré', (tester) async {
+      write('.mydiary/journal.yaml', config);
+      write(
+        '2026/12/a.md',
+        '---\nsuivis: {"Dépenses": 3, "Repas": "riz"}\n---\nAvant\n',
+      );
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      expect(find.text('Dépenses'), findsOneWidget);
+      await tester.enterText(field('Dépenses'), '12,50');
+      await tap(tester, find.byTooltip('Enregistrer'));
+      final created = entries().firstWhere((f) => !f.path.endsWith('a.md'));
+      expect(created.readAsStringSync(), contains('suivis: {"Dépenses":12.5}'));
+
+      await tap(tester, find.textContaining('Avant'));
+      await tap(tester, find.byTooltip('Modifier'));
+      await tester.enterText(field('Dépenses'), '');
+      await tap(tester, find.byTooltip('Enregistrer'));
+      final saved = parseEntry(
+        File(p.join(root.path, '2026/12/a.md')).readAsStringSync(),
+      );
+      expect(saved.trackers, {'Repas': 'riz'});
+      await stop(tester);
+    });
+
+    testWidgets('saisie illisible : message, rien enregistré, brouillon', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', config);
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tester.enterText(field('Dépenses'), 'abc');
+      await tester.tap(find.byTooltip('Enregistrer'));
+      await until(tester, find.text('« Dépenses » n\'est pas un nombre.'));
+      expect(find.byType(EditScreen), findsOneWidget);
+      expect(entries(), isEmpty);
+      expect(draftFile().readAsStringSync(), contains('abc'));
+      await stop(tester);
+    });
+
+    testWidgets('valeur ancienne non numérique ou sans définition gardée', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', config);
+      write(
+        '2026/12/a.md',
+        '---\nsuivis: {"Sport": "une heure", "Humeur du chat": 7}\n---\n'
+            'Avant\n',
+      );
+      await start(tester, folder: root.path);
+      await tap(tester, find.textContaining('Avant'));
+      expect(find.text('Sport : une heure'), findsOneWidget);
+      expect(find.text('Humeur du chat : 7'), findsOneWidget);
+      await tap(tester, find.byTooltip('Modifier'));
+      expect(find.widgetWithText(TextField, 'Humeur du chat'), findsOneWidget);
+      await tester.enterText(bodyField, 'Après');
+      await tap(tester, find.byTooltip('Enregistrer'));
+      expect(find.byType(EditScreen), findsNothing);
+      final saved = parseEntry(entries().single.readAsStringSync());
+      expect(saved.body, 'Après');
+      expect(saved.trackers, {'Sport': 'une heure', 'Humeur du chat': 7});
+      await stop(tester);
+    });
+
+    testWidgets('la lecture montre valeur et unité', (tester) async {
+      write('.mydiary/journal.yaml', config);
+      write(
+        '2026/12/a.md',
+        '---\nsuivis: {"Dépenses": 12.5, "Repas": "salade"}\n---\nTexte\n',
+      );
+      await start(tester, folder: root.path);
+      await tap(tester, find.textContaining('Texte'));
+      expect(find.text('Dépenses : 12,5 €'), findsOneWidget);
+      expect(find.text('Repas : salade'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('journal.yaml illisible : message, valeurs gardées', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', 'suivis: [');
+      write('2026/12/a.md', '---\nsuivis: {"Dépenses": 12.5}\n---\nAvant\n');
+      await start(tester, folder: root.path);
+      await tap(tester, find.textContaining('Avant'));
+      expect(find.text('Dépenses : 12,5'), findsOneWidget);
+      await tap(tester, find.byTooltip('Modifier'));
+      expect(find.text('Liste des suivis illisible.'), findsOneWidget);
+      await tester.enterText(bodyField, 'Après');
+      await tap(tester, find.byTooltip('Enregistrer'));
+      final saved = parseEntry(entries().single.readAsStringSync());
+      expect(saved.body, 'Après');
+      expect(saved.trackers, {'Dépenses': 12.5});
+      await stop(tester);
+    });
+  });
+
   group('conflits', () {
     const entry = '2026/12/2026-12-16-213045.md';
     String copyOf(String path, [String device = 'ABC2DEF']) =>
@@ -2265,6 +2386,17 @@ void main() {
         expect(find.text(shown), findsOneWidget, reason: shown);
       }
       expect(find.bySemanticsLabel(RegExp('Favori')), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('les suivis des deux versions visibles', (tester) async {
+      write('.mydiary/journal.yaml', 'suivis: [');
+      write(entry, '---\nsuivis: {"Dépenses": 12.5}\n---\nPareil.');
+      write(copy, '---\nsuivis: {"Dépenses": 8, "Repas": "riz"}\n---\nPareil.');
+      await open(tester);
+      for (final shown in ['Dépenses : 12,5', 'Dépenses : 8', 'Repas : riz']) {
+        expect(find.text(shown), findsOneWidget, reason: shown);
+      }
       await stop(tester);
     });
 

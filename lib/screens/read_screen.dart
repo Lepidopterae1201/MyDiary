@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import '../drafts.dart';
 import '../entry.dart';
 import '../journal_index.dart';
+import '../journal_settings.dart';
 import '../journal_store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -80,6 +81,9 @@ class _ReadScreenState extends State<ReadScreen> {
   String? _text;
   List<String> _files = const [];
 
+  /// Pour les unités ; vide si `journal.yaml` est illisible.
+  List<Tracker> _trackers = const [];
+
   /// Le fichier a été supprimé ou renommé ailleurs.
   bool _gone = false;
 
@@ -98,6 +102,11 @@ class _ReadScreenState extends State<ReadScreen> {
   (Entry, List<File>) _show(String text, List<File> files) {
     _text = text;
     _files = [for (final f in files) f.path];
+    try {
+      _trackers = JournalSettings(widget.store.root).read().trackers;
+    } catch (_) {
+      _trackers = const [];
+    }
     return (parseEntry(text), files);
   }
 
@@ -385,6 +394,8 @@ class _ReadScreenState extends State<ReadScreen> {
               Chip(avatar: personIcon, label: Text(name)),
           ],
         ),
+      if (entry.trackers.isNotEmpty)
+        TrackerValues(values: entry.trackers, trackers: _trackers),
       const Divider(height: 1),
       fm.Theme(
         data: fm.ThemeData(

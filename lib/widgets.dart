@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'journal_settings.dart';
 import 'theme.dart';
 
 const moodLabels = [
@@ -134,6 +135,55 @@ class DateHeader extends StatelessWidget {
       child: InkWell(onTap: onTap, child: header),
     );
   }
+}
+
+final _number = RegExp(r'^-?(\d+([.,]\d*)?|[.,]\d+)$');
+
+/// Un nombre saisi à la française (virgule, espaces), ou `null`.
+num? parseNumber(String text) {
+  final s = text.replaceAll(RegExp('[ \u00A0\u202F]'), '');
+  if (!_number.hasMatch(s)) return null;
+  final n = num.tryParse(s.replaceFirst(',', '.'));
+  if (n == null || !n.isFinite) return null;
+  // `12,0` s'écrit 12 : au-delà, un double n'est plus un entier exact.
+  return n is double && n == n.truncateToDouble() && n.abs() < 1e15
+      ? n.toInt()
+      : n;
+}
+
+/// Virgule décimale, sans `,0` final.
+String formatNumber(num n) =>
+    (n is double && n == n.truncateToDouble() && n.abs() < 1e15 ? n.toInt() : n)
+        .toString()
+        .replaceFirst('.', ',');
+
+/// Les suivis d'une entrée, « nom : valeur unité ». [trackers] donne les
+/// unités ; une valeur sans définition s'affiche quand même.
+class TrackerValues extends StatelessWidget {
+  const TrackerValues({
+    super.key,
+    required this.values,
+    this.trackers = const [],
+  });
+
+  final Map<String, Object> values;
+  final List<Tracker> trackers;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 4,
+    children: [
+      for (final MapEntry(:key, :value) in values.entries)
+        Text(switch (value) {
+          num() => [
+            '$key : ${formatNumber(value)}',
+            ?trackers.where((t) => t.name == key).firstOrNull?.unit,
+          ].join(' '),
+          _ => '$key : $value',
+        }),
+    ],
+  );
 }
 
 /// Une personne : son icône et son prénom.
