@@ -334,7 +334,14 @@ class _ReadScreenState extends State<ReadScreen> {
                   : data == null
                   ? const SizedBox()
                   : SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(28, 8, 28, 32),
+                      // Une marge explicite ne tient pas compte d'elle-même
+                      // des boutons du téléphone.
+                      padding: EdgeInsets.fromLTRB(
+                        28,
+                        8,
+                        28,
+                        32 + MediaQuery.paddingOf(context).bottom,
+                      ),
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(

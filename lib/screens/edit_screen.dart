@@ -450,11 +450,11 @@ class _EditScreenState extends State<EditScreen> {
     onChanged: (text) => _setTracker(t, text),
   );
 
-  Future<void> _attach() async {
+  Future<void> _attach({bool images = false}) async {
     if (_picking) return;
     _picking = true;
     try {
-      final files = await widget.device.pickFiles();
+      final files = await widget.device.pickFiles(images: images);
       if (!mounted || files.isEmpty) return;
       setState(() => _draft.attachments.addAll(files));
       _changed();
@@ -760,6 +760,13 @@ class _EditScreenState extends State<EditScreen> {
                             tooltip: 'Joindre un fichier',
                             onPressed: _busy ? null : _attach,
                             icon: const Icon(Icons.attach_file),
+                          ),
+                          IconButton(
+                            tooltip: 'Joindre une image',
+                            onPressed: _busy
+                                ? null
+                                : () => _attach(images: true),
+                            icon: const Icon(Icons.image_outlined),
                           ),
                           if (_draft.path == null)
                             PopupMenuButton<String>(

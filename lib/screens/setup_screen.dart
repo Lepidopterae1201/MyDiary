@@ -61,8 +61,12 @@ class Device {
       FilePicker.getDirectoryPath(dialogTitle: title);
 
   /// Chemins des fichiers à joindre ; sur Android, des copies en cache.
-  Future<List<String>> pickFiles() async => [
-    for (final file in await FilePicker.pickFiles()) ?file.path,
+  /// [images] : sur Android, seule une demande d'images propose la galerie.
+  Future<List<String>> pickFiles({bool images = false}) async => [
+    for (final file in await FilePicker.pickFiles(
+      type: images ? FileType.image : FileType.any,
+    ))
+      ?file.path,
   ];
 
   /// L'archive à restaurer, sans la copie en cache d'Android : elle peut

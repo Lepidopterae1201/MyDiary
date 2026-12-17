@@ -47,8 +47,14 @@ class FakeDevice extends Device {
   @override
   Future<void> saveBackupFolder(String path) async => backups = path;
 
+  bool? askedImages;
+
   @override
-  Future<List<String>> pickFiles() async => files;
+  Future<List<String>> pickFiles({bool images = false}) async {
+    askedImages = images;
+    return files;
+  }
+
   @override
   Future<bool> hasAccess() async => access;
   @override
@@ -250,6 +256,45 @@ void main() {
     expect(find.byType(ReadScreen), findsNothing);
     await stop(tester);
   });
+
+  testWidgets('la fin d\'une longue entrée passe au-dessus des boutons du '
+      'téléphone', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = const FakeViewPadding(bottom: 144);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 144);
+    addTearDown(tester.view.reset);
+    write('2026/12/a.md', List.generate(80, (i) => 'ligne $i').join('\n'));
+    await start(tester, folder: root.path);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    expect(
+      tester.getRect(find.byType(MarkdownBody)).bottom,
+      lessThanOrEqualTo(780 - 48),
+    );
+    await stop(tester);
+  });
+
+  testWidgets(
+    'joindre une image demande des images, le trombone des fichiers',
+    (tester) async {
+      await start(tester, folder: root.path);
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Joindre une image'));
+      await tester.pumpAndSettle();
+      expect(device.askedImages, isTrue);
+      await tester.tap(find.byTooltip('Joindre un fichier'));
+      await tester.pumpAndSettle();
+      expect(device.askedImages, isFalse);
+      await stop(tester);
+    },
+  );
 
   testWidgets('les retours à la ligne sont affichés', (tester) async {
     write('2026/12/a.md', 'première\nseconde\n');
