@@ -25,8 +25,8 @@ class SettingsScreen extends StatefulWidget {
   /// Choisit un autre dossier ; renvoie un message d'erreur, ou `null`.
   final Future<String?> Function() onChoose;
 
-  /// Ouvre ce dossier comme journal.
-  final Future<void> Function(String path) onOpen;
+  /// Ouvre ce dossier comme journal ; renvoie un message si c'est refusé.
+  final Future<String?> Function(String path) onOpen;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -36,16 +36,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _busy = false;
   String? _message;
   DateTime? _last;
+  String? _folder;
 
   @override
   void initState() {
     super.initState();
-    _readLast();
+    _read();
   }
 
-  Future<void> _readLast() async {
+  Future<void> _read() async {
     final date = await widget.device.lastBackup();
-    if (mounted) setState(() => _last = date);
+    final folder = await widget.device.backupFolder();
+    if (mounted) {
+      setState(() {
+        _last = date;
+        _folder = folder;
+      });
+    }
   }
 
   /// Un seul travail à la fois ; [job] renvoie le message à afficher.
@@ -85,12 +92,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (_) {
       // Sinon un dossier refusé resterait le seul proposé.
       await device.saveBackupFolder('');
+      await _read();
       rethrow;
     }
     await device.saveBackupFolder(dest);
     await device.saveLastBackup(DateTime.now());
-    await _readLast();
+    await _read();
     return 'Sauvegarde enregistrée : ${file.path}';
+  });
+
+  Future<void> _changeFolder() => _run(() async {
+    final dest = await widget.device.pickUsableFolder(
+      'Dossier des sauvegardes',
+    );
+    if (dest == null) return null;
+    if (isWithin(dest, widget.root.path)) {
+      throw BackupException('La destination ne peut pas être dans le journal.');
+    }
+    await widget.device.saveBackupFolder(dest);
+    await _read();
+    return null;
   });
 
   Future<void> _restore() async {
@@ -110,6 +131,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'Dossier vide pour la restauration',
       );
       if (target == null) return null;
+      // Chaque entrée y serait en double.
+      if (isWithin(target, widget.root.path)) {
+        throw BackupException(
+          'Le dossier de restauration ne peut pas être dans le journal.',
+        );
+      }
       await restoreBackup(File(archive), Directory(target));
       restored = target;
       return 'Sauvegarde restaurée dans $target';
@@ -121,10 +148,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'Ouvrir',
     );
     if (open && mounted) {
-      await _run(() async {
-        await widget.onOpen(target);
-        return null;
-      });
+      await _run(() => widget.onOpen(target));
     }
   }
 
@@ -152,6 +176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final last = _last;
     final message = _message;
+    final folder = _folder;
     // Quitter pendant le travail perdrait son résultat.
     return PopScope(
       canPop: !_busy,
@@ -180,12 +205,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       leading: const Icon(Icons.save_outlined),
                       title: const Text('Sauvegarder maintenant'),
                       subtitle: Text(
-                        last == null
-                            ? 'Aucune sauvegarde.'
-                            : 'Dernière sauvegarde : '
-                                  '${formatDate(last.toIso8601String())}',
+                        '${last == null ? 'Aucune sauvegarde.' : 'Dernière sauvegarde : ${formatDate(last.toIso8601String())}'}\n'
+                        'Dossier : ${folder == null || folder.isEmpty ? 'à choisir' : folder}',
                       ),
                       onTap: _backup,
+                    ),
+                    ListTile(
+                      enabled: !_busy,
+                      leading: const Icon(Icons.drive_folder_upload_outlined),
+                      title: const Text('Changer le dossier des sauvegardes'),
+                      onTap: _changeFolder,
                     ),
                     ListTile(
                       enabled: !_busy,

@@ -54,12 +54,21 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
   late String? _folder = widget.folder;
   final _navigator = GlobalKey<NavigatorState>();
 
-  /// Fait de [path] le dossier du journal et revient à la liste.
-  Future<void> _open(String path) async {
+  /// Fait de [path] le dossier du journal et revient à la liste. Renvoie un
+  /// message si c'est refusé.
+  Future<String?> _open(String path) async {
+    // Le brouillon serait ensuite enregistré dans l'autre journal.
+    if (_folder != null &&
+        path != _folder &&
+        await widget.drafts.read() != null) {
+      return 'Un brouillon est en attente : reprenez-le ou abandonnez-le '
+          'avant de changer de journal.';
+    }
     await widget.device.saveFolder(path);
-    if (!mounted) return;
+    if (!mounted) return null;
     _navigator.currentState!.popUntil((route) => route.isFirst);
     setState(() => _folder = path);
+    return null;
   }
 
   /// Renvoie un message d'erreur, ou `null` (choisi ou annulé).
@@ -74,8 +83,7 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
       if (path == '/' || !Directory(path).existsSync()) {
         return 'Ce dossier est inaccessible.';
       }
-      await _open(path);
-      return null;
+      return await _open(path);
     } catch (e) {
       return 'Impossible de choisir le dossier : $e';
     }

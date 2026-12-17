@@ -53,8 +53,8 @@ class ListScreen extends StatefulWidget {
   /// Choisit un autre dossier ; renvoie un message d'erreur, ou `null`.
   final Future<String?> Function() onChoose;
 
-  /// Ouvre ce dossier comme journal.
-  final Future<void> Function(String path) onOpen;
+  /// Ouvre ce dossier comme journal ; renvoie un message si c'est refusé.
+  final Future<String?> Function(String path) onOpen;
 
   @override
   State<ListScreen> createState() => _ListScreenState();
@@ -97,6 +97,9 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   Future<void> _settings() async {
+    // Comme pour l'éditeur : un double appui ouvrirait deux écrans.
+    if (_opening) return;
+    _opening = true;
     _searchFocus.unfocus();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -109,6 +112,7 @@ class _ListScreenState extends State<ListScreen> {
       ),
     );
     // Le journal a pu changer sur place : restauré dans son dossier vide.
+    _opening = false;
     if (!mounted) return;
     await _readBackup();
     await _sync();

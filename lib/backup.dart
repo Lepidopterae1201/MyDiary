@@ -17,6 +17,19 @@ class BackupException implements Exception {
   String toString() => message;
 }
 
+/// [path] est-il [root] ou dedans ? Compare les fichiers eux-mêmes : liens,
+/// casse et montages compris.
+bool isWithin(String path, String root) {
+  if (!Directory(root).existsSync()) return false;
+  final realRoot = Directory(root).resolveSymbolicLinksSync();
+  var dir = Directory(path).resolveSymbolicLinksSync();
+  while (true) {
+    if (FileSystemEntity.identicalSync(dir, realRoot)) return true;
+    if (p.dirname(dir) == dir) return false;
+    dir = p.dirname(dir);
+  }
+}
+
 String _zipName(String prefix, DateTime now) {
   String two(int n) => '$n'.padLeft(2, '0');
   return '$prefix-${'${now.year}'.padLeft(4, '0')}-${two(now.month)}-'
@@ -133,15 +146,8 @@ File _write(
   if (!Directory(destination).existsSync()) {
     throw BackupException('Dossier de destination introuvable : $destination');
   }
-  // Comparer les fichiers eux-mêmes : liens, casse et montages compris.
-  final realRoot = Directory(root).resolveSymbolicLinksSync();
-  var dir = Directory(destination).resolveSymbolicLinksSync();
-  while (true) {
-    if (FileSystemEntity.identicalSync(dir, realRoot)) {
-      throw BackupException('La destination ne peut pas être dans le journal.');
-    }
-    if (p.dirname(dir) == dir) break;
-    dir = p.dirname(dir);
+  if (isWithin(destination, root)) {
+    throw BackupException('La destination ne peut pas être dans le journal.');
   }
   final names = list();
 

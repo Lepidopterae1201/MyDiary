@@ -1013,7 +1013,7 @@ void main() {
       ..last = null
       ..picked = dest.path;
     await settings(tester);
-    expect(find.text('Aucune sauvegarde.'), findsOneWidget);
+    expect(find.textContaining('Aucune sauvegarde.'), findsOneWidget);
 
     // Double appui : une seule sauvegarde, et l'écran ne se quitte pas.
     await tester.tap(find.text('Sauvegarder maintenant'));
@@ -1150,6 +1150,119 @@ void main() {
       tester.widget<ListScreen>(find.byType(ListScreen)).store.root.path,
       other.path,
     );
+    await stop(tester);
+  });
+
+  testWidgets('changer le dossier des sauvegardes, hors du journal', (
+    tester,
+  ) async {
+    final old = folder('ancien'), next = folder('nouveau');
+    device
+      ..backups = old.path
+      ..picked = root.path;
+    await settings(tester);
+    expect(find.textContaining('Dossier : ${old.path}'), findsOneWidget);
+
+    await tester.tap(find.text('Changer le dossier des sauvegardes'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('La destination ne peut pas être dans le journal.'),
+      findsOneWidget,
+    );
+    expect(device.backups, old.path);
+
+    device.access = false;
+    device.picked = next.path;
+    await tester.tap(find.text('Changer le dossier des sauvegardes'));
+    await tester.pumpAndSettle();
+    expect(device.backups, old.path);
+
+    device.access = true;
+    await tester.tap(find.text('Changer le dossier des sauvegardes'));
+    await tester.pumpAndSettle();
+    expect(device.backups, next.path);
+    expect(find.textContaining('Dossier : ${next.path}'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('pas de restauration dans le journal', (tester) async {
+    write('2026/12/a.md', entry);
+    final zips = folder('zips');
+    final archive = await tester.runAsync(
+      () => createBackup(root, zips, DateTime(2026)),
+    );
+    final inside = Directory(p.join(root.path, 'vide'))..createSync();
+    final link = Link(p.join(tmp.path, 'lien'))..createSync(inside.path);
+    device.archive = archive!.path;
+    await settings(tester);
+    for (final target in [inside.path, link.path]) {
+      device.picked = target;
+      await tester.tap(find.text('Restaurer une sauvegarde'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Choisir le dossier'));
+      await until(
+        tester,
+        find.text(
+          'Le dossier de restauration ne peut pas être dans le journal.',
+        ),
+      );
+      expect(inside.listSync(), isEmpty);
+    }
+    await stop(tester);
+  });
+
+  testWidgets('un brouillon en attente empêche de changer de journal', (
+    tester,
+  ) async {
+    const refusal =
+        'Un brouillon est en attente : reprenez-le ou abandonnez-le avant '
+        'de changer de journal.';
+    final zips = folder('zips');
+    write('2026/12/a.md', entry);
+    final archive = await tester.runAsync(
+      () => createBackup(root, zips, DateTime(2026)),
+    );
+    final other = folder('autre');
+    await tester.runAsync(
+      () => Drafts(draftFile()).write(
+        Draft(Entry(date: '2026-12-17T10:00:00+01:00', body: 'En cours')),
+      ),
+    );
+    device
+      ..archive = archive!.path
+      ..picked = other.path;
+    await settings(tester);
+
+    await tester.tap(find.text('Changer le dossier du journal'));
+    await until(tester, find.text(refusal));
+    expect(device.saved, isNull);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+
+    await tester.tap(find.text('Restaurer une sauvegarde'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Choisir le dossier'));
+    await until(tester, find.text('Ouvrir'));
+    await tester.tap(find.text('Ouvrir'));
+    await until(tester, find.text(refusal));
+    expect(device.saved, isNull);
+    expect(draftFile().existsSync(), isTrue);
+    await stop(tester);
+  });
+
+  testWidgets('double appui : un seul écran de réglages', (tester) async {
+    await start(tester, folder: root.path);
+    // Appel direct : deux activations avant que la route ne bloque le toucher.
+    final button = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.settings_outlined),
+    );
+    button.onPressed!();
+    button.onPressed!();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsNothing);
     await stop(tester);
   });
 
