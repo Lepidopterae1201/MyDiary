@@ -3067,4 +3067,89 @@ void main() {
       await stop(tester);
     });
   });
+
+  group('statistiques', () {
+    const config =
+        'suivis:\n'
+        '  - {nom: Dépenses, type: nombre, unite: "€"}\n'
+        '  - {nom: Sport, type: nombre, unite: min}\n'
+        '  - {nom: Repas, type: texte}\n';
+    String two(int n) => '$n'.padLeft(2, '0');
+    void day(DateTime d, String suivis, [String name = '']) => write(
+      '${d.year}/${two(d.month)}/${d.year}${two(d.month)}${two(d.day)}$name.md',
+      '---\ndate: ${d.year}-${two(d.month)}-${two(d.day)}\n'
+          'suivis: $suivis\n---\nTexte\n',
+    );
+    final now = DateTime.now();
+
+    Future<void> open(WidgetTester tester) async {
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Statistiques'));
+    }
+
+    testWidgets('total du mois, suivi texte absent, période changée', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', config);
+      day(now, '{"Dépenses": 12.5, "Repas": "riz"}', 'a');
+      day(now, '{"Dépenses": 7}', 'b');
+      await open(tester);
+      expect(find.text('Dépenses'), findsOneWidget);
+      expect(find.textContaining('19,5 €'), findsWidgets);
+      expect(find.text('Repas'), findsNothing);
+
+      await tap(tester, find.text('3 mois'));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('19,5 €'), findsWidgets);
+      await stop(tester);
+    });
+
+    testWidgets('sans suivi nombre : renvoi vers les réglages', (tester) async {
+      write(
+        '.mydiary/journal.yaml',
+        'suivis:\n  - {nom: Repas, type: texte}\n',
+      );
+      await open(tester);
+      expect(find.textContaining('Réglages'), findsOneWidget);
+      expect(find.textContaining('Suivis'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('suivi sans valeur', (tester) async {
+      write('.mydiary/journal.yaml', config);
+      await open(tester);
+      expect(find.text('Rien noté sur cette période'), findsWidgets);
+      await stop(tester);
+    });
+
+    testWidgets('une année de données sur 360 px : pas de débordement', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      write('.mydiary/journal.yaml', config);
+      for (var i = 0; i < 365; i++) {
+        day(now.subtract(Duration(days: i)), '{"Sport": 30, "Dépenses": 2}');
+      }
+      await open(tester);
+      await tap(tester, find.text('Année'));
+      expect(tester.takeException(), isNull);
+      await stop(tester);
+    });
+
+    testWidgets('la carte Sport a un libellé lisible', (tester) async {
+      write('.mydiary/journal.yaml', config);
+      for (var i = 0; i < 5; i++) {
+        day(now.subtract(Duration(days: i)), '{"Sport": 54}');
+      }
+      await open(tester);
+      await tap(tester, find.text('3 mois'));
+      expect(
+        find.bySemanticsLabel('Sport : 270 min, 5 jours avec une valeur'),
+        findsOneWidget,
+      );
+      await stop(tester);
+    });
+  });
 }

@@ -15,6 +15,7 @@ import 'conflict_screen.dart';
 import 'edit_screen.dart';
 import 'read_screen.dart';
 import 'settings_screen.dart';
+import 'stats_screen.dart';
 import 'setup_screen.dart';
 
 const _months = [
@@ -134,6 +135,19 @@ class _ListScreenState extends State<ListScreen> {
     if (!mounted) return;
     await _readBackup();
     await _sync();
+  }
+
+  Future<void> _stats() async {
+    if (_opening) return;
+    _opening = true;
+    _searchFocus.unfocus();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            StatsScreen(index: widget.index, root: widget.store.root),
+      ),
+    );
+    _opening = false;
   }
 
   /// La première version lisible : une illisible ne bloque pas les autres.
@@ -320,6 +334,11 @@ class _ListScreenState extends State<ListScreen> {
         appBar: AppBar(
           title: const Text('MyDiary'),
           actions: [
+            IconButton(
+              tooltip: 'Statistiques',
+              onPressed: _stats,
+              icon: const Icon(Icons.bar_chart),
+            ),
             IconButton(
               tooltip: 'Réglages',
               onPressed: _settings,
