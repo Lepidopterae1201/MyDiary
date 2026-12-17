@@ -7,6 +7,24 @@ import 'entry.dart';
 
 typedef SaveResult = ({String path, bool conflict});
 
+/// [original] peut ne plus exister.
+typedef Conflict = ({String original, String copy});
+
+enum Keep { original, copy, both }
+
+/// Un des fichiers n'est plus celui que l'auteur a vu.
+class ConflictChanged implements Exception {}
+
+final _conflictName = RegExp(
+  r'^(.*?[^/])(?:\.sync-conflict-\d{8}-\d{6}-[A-Z0-9]+)+\.md$',
+);
+
+/// L'entrée dont [path] est une version Syncthing en conflit, sinon `null`.
+String? conflictOriginal(String path) {
+  final match = _conflictName.firstMatch(path);
+  return match == null ? null : '${match[1]}.md';
+}
+
 const _images = {
   '.jpg',
   '.jpeg',
@@ -56,7 +74,16 @@ class JournalStore {
     );
   }
 
-  Iterable<String> listEntries() {
+  Iterable<String> listEntries() =>
+      _markdown().where((path) => conflictOriginal(path) == null);
+
+  List<Conflict> listConflicts() => [
+    for (final copy in _markdown())
+      if (conflictOriginal(copy) case final original?)
+        (original: original, copy: copy),
+  ];
+
+  List<String> _markdown() {
     _checkRoot();
     final found = <String>[];
     void walk(Directory dir, String prefix) {
@@ -182,12 +209,7 @@ class JournalStore {
           body: body,
         ),
       );
-      // Nom imprévisible et création exclusive : ne jamais suivre un lien.
-      final random = Random.secure().nextInt(1 << 32);
-      final created = File(
-        p.join(target.parent.path, '.${p.basename(target.path)}.$random.tmp'),
-      )..createSync(exclusive: true);
-      temp = created;
+      final created = temp = _temp(target);
       await created.writeAsString(text, flush: true);
       // Aucun `await` entre cette vérification et le renommage.
       if (reserved == null && _changed(path, original!)) {
@@ -195,18 +217,30 @@ class JournalStore {
       }
       created.renameSync(target.path);
     } catch (_) {
-      // Ne retirer que ce qu'on vient de créer.
-      try {
-        if (temp != null && temp.existsSync()) temp.deleteSync();
-        if (reserved != null && reserved.lengthSync() == 0) {
-          reserved.deleteSync();
-        }
-      } on FileSystemException {
-        // Déjà disparu : c'est l'erreur d'origine qui compte.
-      }
+      _discard(temp, reserved);
       rethrow;
     }
     return (path: path, conflict: conflict);
+  }
+
+  /// Nom imprévisible et création exclusive : ne jamais suivre un lien.
+  File _temp(File target) {
+    final random = Random.secure().nextInt(1 << 32);
+    return File(
+      p.join(target.parent.path, '.${p.basename(target.path)}.$random.tmp'),
+    )..createSync(exclusive: true);
+  }
+
+  /// Après un échec : ne retirer que ce qu'on vient de créer.
+  void _discard(File? temp, File? reserved) {
+    try {
+      if (temp != null && temp.existsSync()) temp.deleteSync();
+      if (reserved != null && reserved.lengthSync() == 0) {
+        reserved.deleteSync();
+      }
+    } on FileSystemException {
+      // Déjà disparu : c'est l'erreur d'origine qui compte.
+    }
   }
 
   /// Cache les photos jointes à la galerie Android.
@@ -247,7 +281,28 @@ class JournalStore {
   }
 
   /// Déplace l'entrée et ses pièces jointes dans `.corbeille/`, sans écraser.
+  /// S'il reste une version en conflit, les pièces jointes sont copiées : ses
+  /// liens les désignent.
   Future<void> delete(String path) async {
+    final shared =
+        _file(path).parent.existsSync() &&
+        _file(path).parent.listSync().any(
+          (f) => conflictOriginal(p.basename(f.path)) == p.basename(path),
+        );
+    final target = _trash(path);
+    final folder = _folder(path);
+    if (folder.existsSync()) {
+      final trashed = '${p.withoutExtension(target.path)}${_suffix(path)}';
+      if (shared) {
+        _copyFolder(folder, Directory(trashed));
+      } else {
+        folder.renameSync(trashed);
+      }
+    }
+  }
+
+  /// Déplace le seul fichier [path] dans `.corbeille/` et le renvoie.
+  File _trash(String path) {
     final source = _file(path);
     if (!source.existsSync()) {
       throw FileSystemException('Entrée introuvable', source.path);
@@ -265,9 +320,86 @@ class JournalStore {
       target.deleteSync();
       rethrow;
     }
-    final folder = _folder(path);
-    if (folder.existsSync()) {
-      folder.renameSync('${p.withoutExtension(target.path)}${_suffix(path)}');
+    return target;
+  }
+
+  /// [to] doit être un nom libre : la copie y remplacerait les homonymes.
+  void _copyFolder(Directory from, Directory to) {
+    to.createSync();
+    for (final item in from.listSync(followLinks: false)) {
+      final path = p.join(to.path, p.basename(item.path));
+      if (item is File) item.copySync(path);
+      if (item is Directory) _copyFolder(item, Directory(path));
     }
+  }
+
+  /// Rien n'est effacé : la version écartée va dans `.corbeille/`, et les
+  /// pièces jointes restent en place. Si l'original n'existe plus
+  /// ([seenOriginal] nul), [Keep.original] écarte la copie, les autres choix
+  /// lui donnent le nom de l'original.
+  // Tout est synchrone : rien ne s'intercale entre la vérification et l'action.
+  Future<void> resolve(
+    Conflict c,
+    Keep keep, {
+    String? seenOriginal,
+    required String seenCopy,
+  }) async {
+    _checkRoot();
+    final originalChanged = seenOriginal == null
+        ? FileSystemEntity.typeSync(_file(c.original).path) !=
+              FileSystemEntityType.notFound
+        : _changed(c.original, seenOriginal);
+    if (originalChanged || _changed(c.copy, seenCopy)) throw ConflictChanged();
+
+    if (keep == Keep.original) {
+      _trash(c.copy);
+    } else if (keep == Keep.copy || seenOriginal == null) {
+      // Interrompu entre les deux, la copie reste dans les conflits.
+      if (seenOriginal != null) _trash(c.original);
+      _file(c.copy).renameSync(_file(c.original).path);
+    } else {
+      _keepBoth(c, seenCopy);
+    }
+  }
+
+  /// La copie devient une entrée avec ses propres pièces jointes. Elle n'est
+  /// écartée qu'une fois la nouvelle entrée écrite.
+  void _keepBoth(Conflict c, String text) {
+    final parent = p.dirname(c.original);
+    final reserved = _reserve(
+      p.join(root.path, parent),
+      p.basenameWithoutExtension(c.original),
+      '.md',
+      folder: true,
+    );
+    File? temp;
+    try {
+      final path = p.normalize(p.join(parent, p.basename(reserved.path)));
+      final from = _folder(c.original);
+      if (from.existsSync()) {
+        final to = _folder(path);
+        _hideFromGallery();
+        _copyFolder(from, to);
+        text = _relink(text, p.basename(from.path), p.basename(to.path));
+      }
+      temp = _temp(reserved)..writeAsStringSync(text, flush: true);
+      temp.renameSync(reserved.path);
+    } catch (_) {
+      _discard(temp, reserved);
+      rethrow;
+    }
+    _trash(c.copy);
+  }
+
+  /// Change le dossier des liens Markdown, encodés ou écrits à la main.
+  String _relink(String text, String from, String to) {
+    final names = {_encode(from), Uri.encodeFull(from), from};
+    return text.replaceAllMapped(
+      RegExp(
+        '(\\]\\(|\\]:)(\\s*<?(?:\\./)?)'
+        '(?:${names.map(RegExp.escape).join('|')})/',
+      ),
+      (m) => '${m[1]}${m[2]}${_encode(to)}/',
+    );
   }
 }
