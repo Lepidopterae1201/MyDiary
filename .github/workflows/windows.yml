@@ -18,46 +18,8 @@ jobs:
         with:
           flutter-version: 3.50.1
       - run: flutter pub get
-      - run: flutter test -r github --file-reporter json:test-results.json
-      # Le journal du run n'est pas lisible sans compte, les annotations oui.
-      # GitHub les tronque à 4 Ko et en garde 10 par étape : d'où les paquets.
-      - name: Résumer les tests en échec
-        if: failure()
-        shell: bash
-        run: |
-          [ -f test-results.json ] || exit 0
-          jq -rRn '
-            [inputs | fromjson? | objects] as $e
-            | (reduce ($e[] | select(.type == "suite")) as $s ({}; .["\($s.suite.id)"] = $s.suite.path)) as $files
-            | (reduce ($e[] | select(.type == "testStart")) as $t ({}; .["\($t.test.id)"] = $t.test)) as $tests
-            # Tests de widgets : le détail de erreur est seulement dans les messages affichés.
-            | (reduce ($e[] | select(.type == "print")) as $p ({}; .["\($p.testID)"] += $p.message + "\n")) as $logs
-            | [$e[] | select(.type == "error")
-               | $tests["\(.testID)"] as $t
-               | "\($files["\($t.suiteID)"] | sub(".*[/\\\\]test[/\\\\]"; "test/")) : \($t.name)\n  \((if .error | startswith("Test failed. See exception") then $logs["\(.testID)"] // .error | gsub("[═╡╞]+"; "") else .error end)[:400] | gsub("\n"; "\n  "))"]
-            | reduce .[] as $f ([];
-                if length > 0 and (.[-1] + "\n" + $f | utf8bytelength) < 4000
-                then .[-1] += "\n" + $f else . + [$f] end)
-            | to_entries[]
-            | "::error title=Tests en échec (\(.key + 1))::" + (.value | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))
-          ' test-results.json
-      - name: Construire
-        shell: bash
-        run: |
-          set -o pipefail
-          flutter build windows --release 2>&1 | tee build.log
-      # TEMPORAIRE : erreurs de construction en annotations (journal illisible sans compte).
-      - name: Résumer l'échec de la construction
-        if: failure()
-        shell: bash
-        run: |
-          [ -f build.log ] || exit 0
-          grep -inE "error|erreur|fail|exception|warning MSB|cmake" build.log | tail -60 | cut -c1-600 > err.txt || true
-          tail -25 build.log | cut -c1-600 >> err.txt
-          split -C 3800 err.txt part.
-          for f in part.*; do
-            printf '::error title=Construction %s::%s\n' "$f" "$(sed 's/%/%25/g; s/\r/%0D/g' "$f" | awk '{printf "%s%%0A", $0}')"
-          done
+      - run: flutter test -r github
+      - run: flutter build windows --release
       - uses: actions/upload-artifact@v7
         with:
           name: MyDiary-windows
