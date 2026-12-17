@@ -145,4 +145,23 @@ void main() {
       expect(serializeEntry(e), src, reason: value);
     }
   });
+  test('nombre de suivi dont le texte changerait : brut', () {
+    for (final value in [
+      '{a: 007}',
+      '{a: +33612345678}',
+      '{a: 0x1F}',
+      '{a: 12345678901234567890}',
+      '\n  a: 007',
+    ]) {
+      final src = '---\nsuivis: $value\n---\nx';
+      final e = parseEntry(src);
+      expect(e.raw, true, reason: value);
+      expect(serializeEntry(e), src, reason: value);
+    }
+    final e = parseEntry(
+      '---\nsuivis: {a: 12.50, b: 100, c: 100.00, d: "007", e: 0}\n---\n',
+    );
+    expect(e.raw, false);
+    expect(e.trackers, {'a': 12.5, 'b': 100, 'c': 100, 'd': '007', 'e': 0});
+  });
 }

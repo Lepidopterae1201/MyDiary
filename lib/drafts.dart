@@ -82,6 +82,17 @@ class Drafts {
     try {
       final json =
           jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final extra = json['extra'] as Map<String, dynamic>;
+      var trackers = json['trackers'] as Map?;
+      // Avant les suivis, `suivis` restait dans `extra` : écrit deux fois, il
+      // rendrait l'entrée illisible.
+      final old = extra['suivis'];
+      if (trackers == null &&
+          old is Map &&
+          old.values.every((v) => v is num || v is String)) {
+        trackers = old;
+        extra.remove('suivis');
+      }
       return Draft(
         Entry(
           date: json['date'] as String,
@@ -91,10 +102,9 @@ class Drafts {
           tags: List<String>.from(json['tags'] as List),
           people: List<String>.from(json['people'] as List),
           body: json['body'] as String,
-          extra: json['extra'] as Map<String, dynamic>,
+          extra: extra,
           raw: json['raw'] as bool,
-          // Absents des brouillons d'avant les suivis et les modèles.
-          trackers: Map<String, Object>.from(json['trackers'] as Map? ?? {}),
+          trackers: Map<String, Object>.from(trackers ?? {}),
         ),
         path: json['path'] as String?,
         original: json['original'] as String?,

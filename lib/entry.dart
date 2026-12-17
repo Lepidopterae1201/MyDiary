@@ -50,6 +50,16 @@ bool _lossy(YamlNode node) => switch (node) {
   _ => node.value is num && node.span.text.trim() != jsonEncode(node.value),
 };
 
+/// `12.50` et `12.5` s'écrivent pareil ; les zéros d'un entier comptent.
+String _noZeros(String number) => number
+    .replaceFirstMapped(RegExp(r'(\.\d*?)0+$'), (m) => m[1]!)
+    .replaceFirst(RegExp(r'\.$'), '');
+
+/// Comme [_lossy] pour les valeurs de `suivis`, zéros de fraction tolérés.
+bool _lossyTracker(YamlNode node) =>
+    node.value is num &&
+    _noZeros(node.span.text.trim()) != _noZeros(jsonEncode(node.value));
+
 Entry parseEntry(String text) {
   var src = text.startsWith('\uFEFF') ? text.substring(1) : text;
   src = src.replaceAll('\r\n', '\n');
@@ -76,6 +86,12 @@ Entry parseEntry(String text) {
       map.remove('suivis') as Map? ?? const {},
     );
     if (trackers.values.any((v) => v is! num && v is! String)) return rawEntry;
+    if (trackers.isNotEmpty &&
+        ((root as YamlMap).nodes['suivis'] as YamlMap).nodes.values.any(
+          _lossyTracker,
+        )) {
+      return rawEntry;
+    }
     // Il ne reste que les clés inconnues.
     if (map.keys.any((k) => _lossy((root as YamlMap).nodes[k]!))) {
       return rawEntry;

@@ -128,4 +128,15 @@ void main() {
     expect((await drafts.read())!.entry.body, 'b');
     expect(names(), ['brouillon.json']);
   });
+
+  test('ancien brouillon : suivis repris depuis extra', () async {
+    file.writeAsStringSync(
+      '{"date":"","mood":null,"tags":[],"people":[],"body":"x",'
+      '"extra":{"suivis":{"Sport":45,"Repas":"riz"},"lieu":"Lyon"},'
+      '"raw":false,"path":null,"original":null,"attachments":[]}',
+    );
+    final d = (await drafts.read())!;
+    expect(d.entry.trackers, {'Sport': 45, 'Repas': 'riz'});
+    expect(d.entry.extra, {'lieu': 'Lyon'});
+  });
 }
