@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -33,13 +34,18 @@ class _ConflictScreenState extends State<ConflictScreen> {
   late Future<(_Version?, _Version)> _loaded = _load();
   bool _busy = false;
 
+  /// L'erreur porte le chemin, relatif au journal, du fichier illisible.
   Future<_Version> _version(String path) async {
-    final text = await widget.store.read(path);
-    return (
-      text: text,
-      entry: parseEntry(text),
-      modified: File(p.join(widget.store.root.path, path)).lastModifiedSync(),
-    );
+    try {
+      final text = await widget.store.read(path);
+      return (
+        text: text,
+        entry: parseEntry(text),
+        modified: File(p.join(widget.store.root.path, path)).lastModifiedSync(),
+      );
+    } on FileSystemException catch (e) {
+      throw FileSystemException(e.message, path);
+    }
   }
 
   /// L'original est `null` s'il n'existe plus.
@@ -115,7 +121,8 @@ class _ConflictScreenState extends State<ConflictScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      'Lecture impossible.\n${widget.conflict.copy}',
+                      'Lecture impossible.\n'
+                      '${(snapshot.error! as FileSystemException).path}',
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -137,14 +144,21 @@ class _ConflictScreenState extends State<ConflictScreen> {
     );
     final versions = [
       if (original != null)
-        _column(original, [button('Garder celle-ci', Keep.original)]),
-      _column(copy, [
+        _column('Version actuelle', original, [
+          button('Garder celle-ci', Keep.original),
+        ]),
+      _column('Version en conflit', copy, [
         button('Garder celle-ci', Keep.copy),
         if (original == null) button('Mettre à la corbeille', Keep.original),
       ]),
     ];
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        8,
+        24,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 2 * contentWidth),
@@ -152,22 +166,20 @@ class _ConflictScreenState extends State<ConflictScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 24,
             children: [
-              LayoutBuilder(
-                builder: (context, box) =>
-                    MediaQuery.sizeOf(context).width >= 700
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 24,
-                        children: [
-                          for (final v in versions) Expanded(child: v),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 32,
-                        children: versions,
-                      ),
-              ),
+              if (original == null)
+                const Text('L\'entrée d\'origine n\'existe plus.'),
+              if (MediaQuery.sizeOf(context).width >= 700)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 24,
+                  children: [for (final v in versions) Expanded(child: v)],
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 32,
+                  children: versions,
+                ),
               if (original != null)
                 Center(child: button('Garder les deux', Keep.both)),
             ],
@@ -177,7 +189,10 @@ class _ConflictScreenState extends State<ConflictScreen> {
     );
   }
 
-  Widget _column(_Version version, List<Widget> actions) {
+  // Sans cela, une puce coupe son texte à la première ligne.
+  Widget _label(String text) => Text(text, softWrap: true, maxLines: 20);
+
+  Widget _column(String title, _Version version, List<Widget> actions) {
     final (text: _, :entry, :modified) = version;
     final mood = entry.mood;
     return Semantics(
@@ -189,11 +204,13 @@ class _ConflictScreenState extends State<ConflictScreen> {
         children: [
           Semantics(
             header: true,
-            child: Text(
-              'Modifiée le ${formatDate(modified.toIso8601String())}',
-              style: TextStyle(color: Theme.of(context).colorScheme.primary),
-            ),
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
           ),
+          Text(
+            'Modifiée le ${formatDate(modified.toIso8601String())}',
+            style: TextStyle(color: Theme.of(context).colorScheme.primary),
+          ),
+          if (entry.date.isNotEmpty) Text(formatDate(entry.date)),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -202,11 +219,13 @@ class _ConflictScreenState extends State<ConflictScreen> {
               if (entry.favorite)
                 const Icon(Icons.star, semanticLabel: 'Favori'),
               if (mood != null) ...[MoodFace(mood), Text(moodLabels[mood - 1])],
-              for (final t in entry.tags) Chip(label: Text('#$t')),
+              for (final t in entry.tags) Chip(label: _label('#$t')),
               for (final name in entry.people)
-                Chip(avatar: personIcon, label: Text(name)),
+                Chip(avatar: personIcon, label: _label(name)),
             ],
           ),
+          for (final MapEntry(:key, :value) in entry.extra.entries)
+            Text('$key: ${jsonEncode(value)}'),
           const Divider(height: 1),
           Text(entry.body, style: proseStyle(context)),
           Wrap(spacing: 8, runSpacing: 8, children: actions),

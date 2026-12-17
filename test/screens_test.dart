@@ -2081,5 +2081,86 @@ void main() {
       expect(find.text('Écrit sur le téléphone.'), findsOneWidget);
       await stop(tester);
     });
+
+    testWidgets('colonnes nommées, original disparu signalé', (tester) async {
+      write(entry, mine);
+      write(copy, theirs);
+      await open(tester);
+      Offset at(String s) => tester.getTopLeft(find.text(s));
+      expect(at('Version actuelle').dx, lessThan(at('Version en conflit').dx));
+      expect(find.text('L\'entrée d\'origine n\'existe plus.'), findsNothing);
+      File(p.join(root.path, entry)).deleteSync();
+      await press(tester, keepThis, 1);
+      expect(find.text('Version actuelle'), findsNothing);
+      expect(find.text('Version en conflit'), findsOneWidget);
+      expect(find.text('L\'entrée d\'origine n\'existe plus.'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('date d\'entrée, favori et clés inconnues visibles', (
+      tester,
+    ) async {
+      write(entry, '---\ndate: 2026-12-16T21:30:00+01:00\n---\nPareil.');
+      write(
+        copy,
+        '---\ndate: 2026-12-15T08:05:00+01:00\nfavori: true\n'
+        'meteo: "pluie"\nlieux: ["gare"]\n---\nPareil.',
+      );
+      await open(tester);
+      for (final shown in [
+        '16 déc. 2026, 21:30',
+        '15 déc. 2026, 08:05',
+        'meteo: "pluie"',
+        'lieux: ["gare"]',
+      ]) {
+        expect(find.text(shown), findsOneWidget, reason: shown);
+      }
+      expect(find.bySemanticsLabel(RegExp('Favori')), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('étiquettes et noms longs à la ligne, marge du système', (
+      tester,
+    ) async {
+      final long = List.filled(20, 'long').join(' ');
+      write(entry, mine);
+      write(
+        copy,
+        '---\netiquettes: ["$long"]\npersonnes: ["$long Bo"]\n---\nx',
+      );
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(bottom: 48);
+      addTearDown(tester.view.reset);
+      await open(tester);
+      for (final shown in ['#$long', '$long Bo']) {
+        expect(tester.getSize(find.text(shown)).height, greaterThan(30));
+      }
+      final padding = tester
+          .widget<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .padding!;
+      expect(padding.resolve(TextDirection.ltr).bottom, 80);
+      expect(tester.takeException(), isNull);
+      await stop(tester);
+    });
+
+    testWidgets('original illisible : nommé, et ne bloque pas les autres', (
+      tester,
+    ) async {
+      File(p.join(root.path, entry))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([0xff, 0xfe, 0x00]);
+      write(copy, theirs);
+      await open(tester);
+      expect(find.text('Lecture impossible.\n$entry'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      // Triée après : « Voir » doit sauter la première.
+      write(copyOf('2026/12/zz.md'), 'Dernière.');
+      await resume(tester);
+      await press(tester, 'Voir');
+      expect(find.text('Dernière.'), findsOneWidget);
+      await stop(tester);
+    });
   });
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../backup.dart';
 import '../drafts.dart';
@@ -130,11 +131,22 @@ class _ListScreenState extends State<ListScreen> {
       for (final c in _conflicts) {
         try {
           await widget.store.read(c.copy);
-          conflict = c;
-          break;
         } on FileSystemException {
           // L'écran le dira si aucune autre n'est lisible.
+          continue;
         }
+        try {
+          await widget.store.read(c.original);
+        } on FileSystemException {
+          // Absent convient ; présent mais illisible, non.
+          final path = p.join(widget.store.root.path, c.original);
+          if (FileSystemEntity.typeSync(path) !=
+              FileSystemEntityType.notFound) {
+            continue;
+          }
+        }
+        conflict = c;
+        break;
       }
       if (!mounted) return;
       await Navigator.of(context).push(
