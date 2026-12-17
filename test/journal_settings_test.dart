@@ -121,7 +121,7 @@ void main() {
     final elsewhere = Directory('${tmp.path}/ailleurs')..createSync();
     Link('${root.path}/.mydiary').createSync(elsewhere.path);
     expect(
-      () => settings.saveTemplate('x', 't', create: true),
+      () => settings.saveTemplate('x', 't'),
       throwsA(isA<FileSystemException>()),
     );
     expect(
@@ -132,7 +132,11 @@ void main() {
   }, skip: Platform.isWindows);
 
   test('première modification : les quatre modèles sont écrits', () {
-    settings.saveTemplate('Le soir', 'à moi', create: false);
+    settings.saveTemplate(
+      'Le soir',
+      'à moi',
+      original: builtInTemplates['Le soir'],
+    );
     expect(Directory('${root.path}/$models').listSync(), hasLength(4));
     expect(settings.templates(), {...builtInTemplates, 'Le soir': 'à moi'});
   });
@@ -152,19 +156,69 @@ void main() {
   test('créer sur un nom existant : refusé, contenu intact', () {
     Matcher refused = throwsA(isA<FileSystemException>());
     for (final name in ['Le soir', 'le SOIR', 'IDÉES']) {
-      expect(
-        () => settings.saveTemplate(name, 'x', create: true),
-        refused,
-        reason: name,
-      );
+      expect(() => settings.saveTemplate(name, 'x'), refused, reason: name);
     }
     expect(Directory('${root.path}/.mydiary').existsSync(), isFalse);
-    settings.saveTemplate('Été', 'mien', create: true);
-    expect(() => settings.saveTemplate('été', 'x', create: true), refused);
+    settings.saveTemplate('Été', 'mien');
+    expect(() => settings.saveTemplate('été', 'x'), refused);
     expect(settings.templates()['Été'], 'mien');
     expect(settings.templates(), hasLength(5));
-    expect(() => settings.saveTemplate('../x', 'x', create: false), refused);
+    expect(() => settings.saveTemplate('../x', 'x'), refused);
     expect(() => settings.deleteTemplate('../journal'), refused);
+    expect(() => settings.deleteTemplate('le soir'), refused);
+    expect(settings.templates(), hasLength(5));
+  });
+
+  Matcher changed = throwsA(isA<TemplateChanged>());
+
+  test('modèle changé sur le disque : TemplateChanged, contenu intact', () {
+    settings.saveTemplate('Mien', 'lu');
+    write('$models/Mien.md', 'arrivé par Syncthing');
+    expect(
+      () => settings.saveTemplate('Mien', 'à moi', original: 'lu'),
+      changed,
+    );
+    expect(file('$models/Mien.md').readAsStringSync(), 'arrivé par Syncthing');
+    file('$models/Mien.md').deleteSync();
+    expect(
+      () => settings.saveTemplate('Mien', 'à moi', original: 'lu'),
+      changed,
+    );
+    expect(file('$models/Mien.md').existsSync(), isFalse);
+  });
+
+  test('original : nom exact exigé, et rien n\'est écrit sinon', () {
+    final original = builtInTemplates['Le soir'];
+    expect(
+      () => settings.saveTemplate('le soir', 'x', original: original),
+      changed,
+    );
+    expect(
+      () => settings.saveTemplate('Le soir', 'x', original: 'autre'),
+      changed,
+    );
+    expect(Directory('${root.path}/.mydiary').existsSync(), isFalse);
+  });
+
+  test('matérialisation interrompue : le reste temporaire ne compte pas', () {
+    write('.mydiary/.modeles.1.tmp/Le soir.md', 'partiel');
+    expect(settings.templates(), builtInTemplates);
+    settings.saveTemplate('Mien', 't');
+    expect(settings.templates(), {...builtInTemplates, 'Mien': 't'});
+    // modeles et le reste d'avant, aucun autre dossier temporaire.
+    expect(Directory('${root.path}/.mydiary').listSync(), hasLength(2));
+  });
+
+  test('suivi sans nom : illisible, et jamais écrit', () {
+    expect(
+      () => settings.update(
+        (c) => c..trackers = [Tracker(name: ' ', type: TrackerType.text)],
+      ),
+      throwsFormatException,
+    );
+    expect(file(main).existsSync(), isFalse);
+    write(main, 'suivis:\n  - {nom: "", type: texte}\n');
+    expect(() => settings.read(), throwsFormatException);
   });
 
   test('noms de modèles', () {
@@ -178,7 +232,7 @@ void main() {
     root.deleteSync();
     Matcher refused = throwsA(isA<FileSystemException>());
     expect(() => settings.update((c) => c), refused);
-    expect(() => settings.saveTemplate('x', 't', create: true), refused);
+    expect(() => settings.saveTemplate('x', 't'), refused);
     expect(() => settings.deleteTemplate('Idées'), refused);
     expect(root.existsSync(), isFalse);
   });

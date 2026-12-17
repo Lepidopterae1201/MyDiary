@@ -247,7 +247,7 @@ class JournalStore {
   }
 
   /// Écrit [text] d'un bloc dans [path]. Avec [create], ne remplace jamais un
-  /// fichier existant.
+  /// fichier existant. Réservé à `.mydiary/` : une entrée passe par [save].
   void writeText(String path, String text, {bool create = false}) {
     _checkRoot();
     _makeDirs(p.dirname(path));

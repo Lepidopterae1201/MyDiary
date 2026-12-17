@@ -57,7 +57,7 @@ void main() {
   test('la sauvegarde contient les réglages et les modèles', () async {
     JournalSettings(journal)
       ..update((c) => c)
-      ..saveTemplate('Mien', 'texte', create: true);
+      ..saveTemplate('Mien', 'texte');
     final zip = await createBackup(journal, destination, now);
     final names = ZipDecoder().decodeBytes(zip.readAsBytesSync()).files;
     expect(

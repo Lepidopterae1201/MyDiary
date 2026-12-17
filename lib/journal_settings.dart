@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
@@ -26,6 +27,9 @@ class JournalConfig {
   /// `null` : aucun.
   String? defaultTemplate;
 }
+
+/// Le modèle n'est plus celui que l'auteur a lu.
+class TemplateChanged implements Exception {}
 
 const builtInTemplates = {
   'Le soir': '''
@@ -175,17 +179,27 @@ class JournalSettings {
 
   static Tracker _tracker(Map map) {
     _only(map, const ['nom', 'type', 'unite']);
+    final name = map['nom'] as String;
+    _checkTrackerName(name);
     return Tracker(
-      name: map['nom'] as String,
+      name: name,
       type: _types[map['type']]!,
       unit: map['unite'] as String?,
     );
+  }
+
+  static void _checkTrackerName(String name) {
+    if (name.trim().isEmpty) throw const FormatException('Suivi sans nom');
   }
 
   void update(JournalConfig Function(JournalConfig) change) {
     _checkWrite();
     final loaded = _load();
     final config = change(loaded.config);
+    // Écrit, il rendrait le fichier illisible.
+    for (final t in config.trackers) {
+      _checkTrackerName(t.name);
+    }
     final out = StringBuffer(
       config.trackers.isEmpty ? 'suivis: []\n' : 'suivis:\n',
     );
@@ -231,37 +245,51 @@ class JournalSettings {
   static String _model(String name) => '$_models/$name.md';
 
   /// À la première modification, les modèles fournis deviennent des fichiers :
-  /// en modifier un ne fait pas disparaître les autres.
+  /// en modifier un ne fait pas disparaître les autres. Écrits à part puis
+  /// renommés d'un coup : interrompu, il ne reste pas un jeu partiel.
   void _writeBuiltIns() {
     if (_type(_models) != FileSystemEntityType.notFound) return;
-    for (final MapEntry(:key, :value) in builtInTemplates.entries) {
-      _store.writeText(_model(key), value, create: true);
+    final random = Random.secure().nextInt(1 << 32);
+    final temp = '$_dir/.modeles.$random.tmp';
+    final dir = Directory(_full(temp));
+    try {
+      for (final MapEntry(:key, :value) in builtInTemplates.entries) {
+        _store.writeText('$temp/$key.md', value, create: true);
+      }
+      dir.renameSync(_full(_models));
+    } catch (_) {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      rethrow;
     }
   }
 
-  /// Un nom inconnu doit être valide : il ne sort jamais de `modeles/`.
-  void _checkName(String name) {
-    if (templates().containsKey(name)) return;
-    final error = templateNameError(name);
-    if (error != null) throw FileSystemException(error, name);
-  }
-
-  /// Avec [create], refuse un nom déjà pris, à la casse près.
-  void saveTemplate(String name, String text, {required bool create}) {
+  /// Sans [original], crée le modèle : un nom déjà pris, à la casse près, est
+  /// refusé. Avec, remplace le modèle de ce nom exact s'il contient toujours
+  /// [original], sinon lève [TemplateChanged].
+  void saveTemplate(String name, String text, {String? original}) {
     _checkWrite();
-    _checkName(name);
-    final lower = name.toLowerCase();
-    if (create && templates().keys.any((n) => n.toLowerCase() == lower)) {
-      throw FileSystemException('Ce modèle existe déjà', name);
+    // Les noms lus sur le disque : [name] ne sort jamais de `modeles/`.
+    final existing = templates();
+    if (original != null) {
+      if (existing[name] != original) throw TemplateChanged();
+    } else {
+      final error = templateNameError(name);
+      if (error != null) throw FileSystemException(error, name);
+      final lower = name.toLowerCase();
+      if (existing.keys.any((n) => n.toLowerCase() == lower)) {
+        throw FileSystemException('Ce modèle existe déjà', name);
+      }
     }
     _writeBuiltIns();
-    _store.writeText(_model(name), text, create: create);
+    _store.writeText(_model(name), text, create: original == null);
   }
 
   /// Le modèle va dans `.corbeille/`.
   void deleteTemplate(String name) {
     _checkWrite();
-    _checkName(name);
+    if (!templates().containsKey(name)) {
+      throw FileSystemException('Modèle introuvable', name);
+    }
     _writeBuiltIns();
     _store.trash(_model(name));
   }
