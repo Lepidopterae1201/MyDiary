@@ -143,6 +143,12 @@ final _number = RegExp(r'^-?(\d+([.,]\d*)?|[.,]\d+)$');
 num? parseNumber(String text) {
   final s = text.replaceAll(RegExp('[ \u00A0\u202F]'), '');
   if (!_number.hasMatch(s)) return null;
+  // Au-delà de 15 chiffres significatifs, le nombre enregistré différerait.
+  final digits = s
+      .replaceAll(RegExp(r'[-.,]'), '')
+      .replaceFirst(RegExp('^0+'), '');
+  final zeros = RegExp(r'[.,]\d*?(0+)$').firstMatch(s)?[1]?.length ?? 0;
+  if (digits.length - zeros > 15) return null;
   final n = num.tryParse(s.replaceFirst(',', '.'));
   if (n == null || !n.isFinite) return null;
   // `12,0` s'écrit 12 : au-delà, un double n'est plus un entier exact.

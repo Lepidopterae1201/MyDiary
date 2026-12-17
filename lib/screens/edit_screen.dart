@@ -367,14 +367,15 @@ class _EditScreenState extends State<EditScreen> {
   /// Un suivi nombre dont la saisie n'est pas un nombre. Une valeur déjà
   /// dans le fichier, inchangée, ne bloque pas : l'auteur ne l'a pas tapée.
   String? get _notNumber {
-    final before = _draft.original == null
-        ? const <String, Object>{}
-        : parseEntry(_draft.original!).trackers;
-    for (final t in widget.trackers) {
+    final original = _draft.original;
+    final before = original == null ? null : parseEntry(original);
+    // Original devenu illisible : l'enregistrement le refusera et le dira.
+    if (before != null && before.raw) return null;
+    for (final t in _trackers) {
       final value = _entry.trackers[t.name];
       if (t.type == TrackerType.number &&
           value is String &&
-          value != before[t.name]) {
+          value != before?.trackers[t.name]) {
         return t.name;
       }
     }

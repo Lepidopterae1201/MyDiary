@@ -2052,6 +2052,19 @@ void main() {
       expect(parseNumber('1\u202F234,5'), 1234.5);
       expect(parseNumber('45'), isA<int>().having((n) => n, 'valeur', 45));
       expect(parseNumber('12,'), 12);
+      expect(parseNumber('100'), 100);
+      expect(parseNumber('0,1'), 0.1);
+      expect(parseNumber('-3'), -3);
+      expect(parseNumber('007'), 7);
+      expect(parseNumber('123456789012345'), 123456789012345);
+      // Au-delà de 15 chiffres, le nombre enregistré ne serait pas celui tapé.
+      for (final lossy in [
+        '1234567890123456,7',
+        '12345678901234567',
+        '99999999999999999999',
+      ]) {
+        expect(parseNumber(lossy), isNull, reason: lossy);
+      }
       expect(parseNumber('-3.5'), -3.5);
       for (final bad in ['', ' ', 'abc', '1e999', 'NaN', 'Infinity', '1,2,3']) {
         expect(parseNumber(bad), isNull, reason: bad);
@@ -2153,6 +2166,24 @@ void main() {
       final saved = parseEntry(entries().single.readAsStringSync());
       expect(saved.body, 'Après');
       expect(saved.trackers, {'Dépenses': 12.5});
+      await stop(tester);
+    });
+
+    testWidgets('journal.yaml illisible : saisie non numérique bloquée', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', 'suivis: [');
+      write('2026/12/a.md', '---\nsuivis: {"Dépenses": 12.5}\n---\nAvant\n');
+      await start(tester, folder: root.path);
+      await tap(tester, find.textContaining('Avant'));
+      await tap(tester, find.byTooltip('Modifier'));
+      await tester.enterText(field('Dépenses'), 'abc');
+      await tester.tap(find.byTooltip('Enregistrer'));
+      await until(tester, find.text('« Dépenses » n\'est pas un nombre.'));
+      expect(find.byType(EditScreen), findsOneWidget);
+      expect(parseEntry(entries().single.readAsStringSync()).trackers, {
+        'Dépenses': 12.5,
+      });
       await stop(tester);
     });
   });
