@@ -73,3 +73,16 @@ Textes exacts : `1 entrée a deux versions` / `N entrées ont deux versions`, `V
 - [ ] Implémenter ; un échec de création du `.stignore` n'empêche pas d'ouvrir le journal.
 - [ ] README : les cinq points de la section « Ce que fait l'auteur » de la spec, avec l'extrait NixOS `services.syncthing` (options vérifiées dans la documentation NixOS, sans nom d'utilisateur réel).
 - [ ] `flutter test`, `flutter analyze`, `flutter build linux`, `flutter build apk --release`, aucune autorisation INTERNET ; commit `feat: préparation à Syncthing`.
+
+### Task 5: Choisir la date d'une entrée (demande de l'auteur)
+
+**Files:** Modify `lib/screens/edit_screen.dart`, `lib/widgets.dart` ou `lib/main.dart` si besoin. Test: `test/screens_test.dart`.
+
+- Dans l'éditeur, la date en en-tête se touche (et s'active au clavier) pour ouvrir un calendrier en français ; aucune date future ; à partir de 1900.
+- L'heure et le décalage déjà écrits sont conservés ; seul le jour change.
+- Nouvelle entrée : le fichier est rangé et nommé à la date choisie.
+- Entrée existante : seul l'en-tête `date` change ; nom et dossier restent. La liste se retrie.
+- Le brouillon conserve la date choisie.
+
+- [ ] Tests : `nouvelle entrée à une date passée : dossier et nom à cette date` ; `date d'une entrée existante modifiée : même fichier, liste retriée` ; `annuler le calendrier ne change rien` ; `brouillon repris avec sa date`.
+- [ ] Implémenter, vérifier (`flutter test`, `flutter analyze`, builds) ; commit `feat: choisir la date d'une entrée`.
