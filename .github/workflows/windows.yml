@@ -1,0 +1,44 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+      - run: flutter pub get
+      - run: flutter test -r github --file-reporter json:test-results.json
+      # Une seule annotation listant tous les échecs : GitHub en limite le nombre
+      # par étape, et le journal du run n'est pas lisible sans compte.
+      - name: Résumer les tests en échec
+        if: failure()
+        shell: bash
+        run: |
+          [ -f test-results.json ] || exit 0
+          jq -rRn '
+            [inputs | fromjson? | objects] as $e
+            | (reduce ($e[] | select(.type == "suite")) as $s ({}; .["\($s.suite.id)"] = $s.suite.path)) as $files
+            | (reduce ($e[] | select(.type == "testStart")) as $t ({}; .["\($t.test.id)"] = $t.test)) as $tests
+            | [$e[] | select(.type == "error")
+               | $tests["\(.testID)"] as $t
+               | "\($files["\($t.suiteID)"] | sub(".*[/\\\\]test[/\\\\]"; "test/")) : \($t.name)\n  \(.error[:400] | gsub("\n"; "\n  "))"]
+            | if length == 0 then empty else
+                "::error title=Tests en échec (\(length) erreurs)::" + (join("\n") | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))
+              end
+          ' test-results.json
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MyDiary-windows
+          path: build/windows/x64/runner/Release
+          if-no-files-found: error
