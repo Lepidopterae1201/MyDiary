@@ -52,8 +52,8 @@ jobs:
         shell: bash
         run: |
           [ -f build.log ] || exit 0
-          grep -inE "error|erreur|fail|exception|warning MSB|cmake" build.log | tail -60 | cut -c1-300 > err.txt || true
-          tail -25 build.log | cut -c1-300 >> err.txt
+          grep -inE "error|erreur|fail|exception|warning MSB|cmake" build.log | tail -60 | cut -c1-600 > err.txt || true
+          tail -25 build.log | cut -c1-600 >> err.txt
           split -C 3800 err.txt part.
           for f in part.*; do
             printf '::error title=Construction %s::%s\n' "$f" "$(sed 's/%/%25/g; s/\r/%0D/g' "$f" | awk '{printf "%s%%0A", $0}')"
