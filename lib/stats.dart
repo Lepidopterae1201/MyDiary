@@ -52,7 +52,9 @@ Map<String, num> _dailySums(List<IndexedEntry> rows, String name) {
     final value = row.trackers[name];
     if (value is! num || row.date.length < 10) continue;
     final day = row.date.substring(0, 10);
-    if (DateTime.tryParse('${day}T00:00:00Z') == null) continue;
+    // `2026-02-30` se normalise en mars : la clé ne serait plus celle du jour.
+    final parsed = DateTime.tryParse('${day}T00:00:00Z');
+    if (parsed == null || _key(parsed) != day) continue;
     sums.update(day, (s) => s + value, ifAbsent: () => value);
   }
   return sums;
@@ -69,6 +71,9 @@ Map<String, num> _dailySums(List<IndexedEntry> rows, String name) {
   }
   return (total, active);
 }
+
+/// Sans le bruit des flottants : 1,1 + 2,2 vaut 3,3.
+num _clean(num n) => n is double ? double.parse(n.toStringAsFixed(9)) : n;
 
 /// Un élément par suivi numérique de [trackers], dans l'ordre.
 List<TrackerStats> computeStats(
@@ -109,19 +114,18 @@ List<TrackerStats> computeStats(
                 e.key.compareTo(_key(end)) > 0) {
               continue;
             }
-            final day = DateTime.tryParse('${e.key}T00:00:00Z');
-            if (day == null) continue;
+            final day = DateTime.parse('${e.key}T00:00:00Z');
             final i = day.difference(firstMonday).inDays ~/ 7;
             weeklyTotals[i] += e.value;
             if (e.value > 0) weeklyActive[i]++;
           }
           return TrackerStats(
             tracker: t,
-            total: total,
-            previousTotal: prevTotal,
+            total: _clean(total),
+            previousTotal: _clean(prevTotal),
             activeDays: active,
             previousActiveDays: prevActive,
-            weeklyTotals: weeklyTotals,
+            weeklyTotals: [for (final w in weeklyTotals) _clean(w)],
             weeklyActiveDays: weeklyActive,
           );
         }(),

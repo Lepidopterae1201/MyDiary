@@ -59,8 +59,11 @@ class _StatsScreenState extends State<StatsScreen> {
               : StreamBuilder<List<IndexedEntry>>(
                   stream: _entries,
                   builder: (context, snapshot) {
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
                     final stats = computeStats(
-                      snapshot.data ?? const [],
+                      snapshot.data!,
                       _trackers,
                       _period,
                       DateTime.now(),
@@ -98,6 +101,8 @@ class _StatsScreenState extends State<StatsScreen> {
   }
 }
 
+String _days(int n) => '$n jour${n > 1 ? 's' : ''}';
+
 String _withUnit(num n, String? unit) =>
     unit == null || unit.isEmpty ? formatNumber(n) : '${formatNumber(n)} $unit';
 
@@ -110,7 +115,7 @@ class _StatsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = stats.tracker;
     final total = _withUnit(stats.total, t.unit);
-    final days = '${stats.activeDays} jours avec une valeur';
+    final days = '${_days(stats.activeDays)} avec une valeur';
     final empty = stats.total == 0 && stats.activeDays == 0;
     return Semantics(
       container: true,
@@ -129,7 +134,7 @@ class _StatsCard extends StatelessWidget {
                 Text(total, style: Theme.of(context).textTheme.headlineMedium),
               Text(
                 'précédente : ${_withUnit(stats.previousTotal, t.unit)}, '
-                '${stats.previousActiveDays} jours',
+                '${_days(stats.previousActiveDays)}',
               ),
               if (!empty) ...[
                 _Bars(

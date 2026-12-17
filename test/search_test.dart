@@ -152,4 +152,31 @@ void main() {
     );
     expect(await found(Query(text: 'bonjour', favorites: true)), ['a.md']);
   });
+
+  test('migration depuis la version 2 : les suivis sont remplis', () async {
+    final file = write('a.md', '---\nsuivis: {"Sport": 30}\n---\nbonjour');
+    final stat = file.statSync();
+    index = JournalIndex(
+      NativeDatabase.memory(
+        setup: (db) => db
+          ..execute(
+            'CREATE TABLE indexed_entries (path TEXT NOT NULL, '
+            'mtime INTEGER NOT NULL, size INTEGER NOT NULL, '
+            'date TEXT NOT NULL, mood INTEGER NULL, tags TEXT NOT NULL, '
+            'people TEXT NOT NULL, excerpt TEXT NOT NULL, '
+            "search TEXT NOT NULL DEFAULT '', "
+            'favorite INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (path))',
+          )
+          ..execute(
+            "INSERT INTO indexed_entries VALUES ('a.md', "
+            '${stat.modified.millisecondsSinceEpoch}, ${stat.size}, '
+            "'2026-12-16', NULL, '[]', '[]', 'bonjour', 'bonjour', 0)",
+          )
+          ..execute('PRAGMA user_version = 2'),
+      ),
+    );
+    await index.sync(JournalStore(root));
+    final rows = await index.watchEntries().first;
+    expect(rows.single.trackers, {'Sport': 30});
+  });
 }

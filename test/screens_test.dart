@@ -3162,6 +3162,29 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('sommes décimales et singulier', (tester) async {
+      write('.mydiary/journal.yaml', config);
+      day(now, '{"Dépenses": 1.1}', 'a');
+      day(now, '{"Dépenses": 2.2}', 'b');
+      await open(tester);
+      expect(find.textContaining('3,3 €'), findsWidgets);
+      expect(find.textContaining('3,3000'), findsNothing);
+      expect(find.textContaining('0 jour'), findsWidgets);
+      expect(find.textContaining('0 jours'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('1 jour avec')), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('journal vide : état normal après la première émission', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', config);
+      await open(tester);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Rien noté sur cette période'), findsWidgets);
+      await stop(tester);
+    });
+
     // Pas de chmod sous Windows.
     testWidgets('dossier des suivis illisible : message', (tester) async {
       write('.mydiary/journal.yaml', config);

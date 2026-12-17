@@ -134,4 +134,35 @@ void main() {
     expect(s.total, 16);
     expect(s.activeDays, 1);
   });
+
+  test('sommes décimales sans bruit flottant', () {
+    final s = one([
+      row('2026-12-02', {'Sport': 1.1}),
+      row('2026-12-03', {'Sport': 2.2}),
+    ], StatsPeriod.month);
+    expect(s.total, 3.3);
+    expect(s.weeklyTotals.first, 3.3);
+  });
+
+  test('date impossible : ignorée, sans exception', () {
+    final s = one(
+      [
+        row('2026-02-30', {'Sport': 10}),
+        row('2026-11-99', {'Sport': 20}),
+        row('2026-02-02', {'Sport': 5}),
+      ],
+      StatsPeriod.quarter,
+      DateTime(2026, 3, 1),
+    );
+    expect(s.total, 5);
+    expect(s.activeDays, 1);
+  });
+
+  test('clé de jour mal formée dans la période : ignorée', () {
+    final s = one([
+      row('2026-12-0x', {'Sport': 9}),
+      row('2026-12-02', {'Sport': 1}),
+    ], StatsPeriod.month);
+    expect(s.total, 1);
+  });
 }
