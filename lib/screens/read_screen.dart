@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 
 import '../drafts.dart';
 import '../entry.dart';
+import '../journal_index.dart';
 import '../journal_store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -45,6 +46,7 @@ class ReadScreen extends StatefulWidget {
     required this.store,
     required this.drafts,
     required this.device,
+    required this.index,
     required this.path,
     required this.title,
     required this.onChanged,
@@ -55,6 +57,7 @@ class ReadScreen extends StatefulWidget {
   final String title;
   final Drafts drafts;
   final Device device;
+  final JournalIndex index;
 
   /// Après un enregistrement ou une suppression : met la liste à jour.
   final Future<void> Function() onChanged;
@@ -83,6 +86,7 @@ class _ReadScreenState extends State<ReadScreen> {
         store: widget.store,
         drafts: widget.drafts,
         device: widget.device,
+        index: widget.index,
         path: _path,
       );
       if (result == null) return;

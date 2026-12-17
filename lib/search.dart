@@ -73,3 +73,8 @@ bool matches(IndexedEntry row, Query q) =>
     (q.mood == null || row.mood == q.mood) &&
     (!q.favorites || row.favorite) &&
     normalize(q.text).split(RegExp(r'\s+')).every(row.search.contains);
+
+/// Une valeur par forme normalisée, triées.
+List<String> distinct(Iterable<String> values) =>
+    {for (final v in values) normalize(v): v}.values.toList()
+      ..sort((a, b) => normalize(a).compareTo(normalize(b)));

@@ -500,6 +500,43 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('la saisie propose les étiquettes et personnes connues', (
+    tester,
+  ) async {
+    write('2026/12/a.md', entry);
+    write(
+      '2026/12/b.md',
+      '---\netiquettes: [sport]\npersonnes: [Alex]\n---\nVélo.\n',
+    );
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    Finder chip(String label) => find.widgetWithText(ActionChip, label);
+
+    await tap(tester, find.text('+ personne'));
+    expect(chip('Alex'), findsOneWidget);
+    expect(chip('Sam'), findsOneWidget);
+    await tap(tester, chip('Sam'));
+    expect(find.widgetWithText(InputChip, 'Sam'), findsOneWidget);
+
+    // Déjà choisie : plus proposée. Le début tapé filtre, puis est remplacé.
+    await tap(tester, find.text('+ personne'));
+    expect(chip('Sam'), findsNothing);
+    await tester.enterText(find.byKey(const Key('ajout')), 'Zoé, al');
+    await tester.pumpAndSettle();
+    await tap(tester, chip('Alex'));
+    expect(find.widgetWithText(InputChip, 'Zoé'), findsOneWidget);
+    expect(find.widgetWithText(InputChip, 'Alex'), findsOneWidget);
+    expect(find.widgetWithText(InputChip, 'al'), findsNothing);
+
+    await tap(tester, find.text('+ étiquette'));
+    await tester.enterText(find.byKey(const Key('ajout')), 'TRAV');
+    await tester.pumpAndSettle();
+    expect(chip('sport'), findsNothing);
+    await tap(tester, chip('travail'));
+    expect(find.widgetWithText(InputChip, '#travail'), findsOneWidget);
+    await stop(tester);
+  });
+
   testWidgets('les photos de fin de texte sont en vignettes', (tester) async {
     write('2026/12/a/i.png', 'x');
     write('2026/12/a/j.png', 'x');

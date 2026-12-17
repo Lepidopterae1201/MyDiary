@@ -193,6 +193,7 @@ class _ListScreenState extends State<ListScreen> {
         store: widget.store,
         drafts: widget.drafts,
         device: widget.device,
+        index: widget.index,
       );
       if (result != null) await _sync();
     } finally {
@@ -374,10 +375,6 @@ class _ListScreenState extends State<ListScreen> {
   /// La recherche et les filtres ; les valeurs proposées viennent des lignes.
   Widget _search(List<IndexedEntry> rows) {
     // Une seule graphie par valeur, comme le filtre qui ignore les accents.
-    List<String> distinct(Iterable<String> values) =>
-        {for (final v in values) normalize(v): v}.values.toList()
-          ..sort((a, b) => normalize(a).compareTo(normalize(b)));
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
@@ -516,6 +513,7 @@ class _ListScreenState extends State<ListScreen> {
               store: widget.store,
               drafts: widget.drafts,
               device: widget.device,
+              index: widget.index,
               path: row.path,
               title: date,
               onChanged: _sync,

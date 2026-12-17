@@ -8,7 +8,9 @@ import 'package:path/path.dart' as p;
 
 import '../drafts.dart';
 import '../entry.dart';
+import '../journal_index.dart';
 import '../journal_store.dart';
+import '../search.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'setup_screen.dart';
@@ -33,6 +35,7 @@ Future<SaveResult?> openEditor(
   required JournalStore store,
   required Drafts drafts,
   required Device device,
+  required JournalIndex index,
   String? path,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -75,6 +78,13 @@ Future<SaveResult?> openEditor(
       }
     }
   }
+  // Propositions de saisie : sans elles, on écrit quand même.
+  var rows = <IndexedEntry>[];
+  try {
+    rows = await index.select(index.indexedEntries).get();
+  } catch (e) {
+    debugPrint('Index illisible : $e');
+  }
   if (!context.mounted) return null;
   final initial = draft;
   final result = await Navigator.of(context).push(
@@ -84,6 +94,8 @@ Future<SaveResult?> openEditor(
         drafts: drafts,
         device: device,
         draft: initial,
+        tags: distinct(rows.expand((r) => r.tags)),
+        people: distinct(rows.expand((r) => r.people)),
       ),
     ),
   );
@@ -124,12 +136,18 @@ class EditScreen extends StatefulWidget {
     required this.drafts,
     required this.device,
     required this.draft,
+    this.tags = const [],
+    this.people = const [],
   });
 
   final JournalStore store;
   final Drafts drafts;
   final Device device;
   final Draft draft;
+
+  /// Étiquettes et personnes déjà présentes dans le journal.
+  final List<String> tags;
+  final List<String> people;
 
   @override
   State<EditScreen> createState() => _EditScreenState();
@@ -290,44 +308,79 @@ class _EditScreenState extends State<EditScreen> {
       .length;
 
   /// Ajoute des étiquettes ou des personnes, séparées par des virgules.
+  /// [known] : valeurs du journal, proposées selon ce qui est tapé.
   Future<void> _addTo(
     String kind,
+    List<String> known,
     List<String> list,
     ValueSetter<List<String>> set,
   ) async {
     if (_busy) return;
     var text = '';
-    final added = await showDialog<bool>(
+    final taken = {for (final v in list) normalize(v)};
+    final added = await showDialog<List<String>>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Ajouter : $kind'),
-        content: TextField(
-          key: const Key('ajout'),
-          autofocus: true,
-          textCapitalization: kind == 'personne'
-              ? TextCapitalization.words
-              : TextCapitalization.none,
-          decoration: const InputDecoration(
-            helperText: 'Plusieurs : séparez par des virgules',
-          ),
-          onChanged: (v) => text = v,
-          onSubmitted: (_) => Navigator.of(context).pop(true),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Ajouter'),
-          ),
-        ],
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) {
+          final parts = text.split(',');
+          final typed = normalize(parts.last.trim());
+          final before = parts.sublist(0, parts.length - 1);
+          final used = {...taken, for (final v in before) normalize(v.trim())};
+          return AlertDialog(
+            scrollable: true,
+            title: Text('Ajouter : $kind'),
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 12,
+              children: [
+                TextField(
+                  key: const Key('ajout'),
+                  autofocus: true,
+                  textCapitalization: kind == 'personne'
+                      ? TextCapitalization.words
+                      : TextCapitalization.none,
+                  decoration: const InputDecoration(
+                    helperText: 'Plusieurs : séparez par des virgules',
+                  ),
+                  onChanged: (v) => setDialog(() => text = v),
+                  onSubmitted: (_) =>
+                      Navigator.of(context).pop(text.split(',')),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final value in known)
+                      if (!used.contains(normalize(value)) &&
+                          normalize(value).contains(typed))
+                        ActionChip(
+                          label: Text(value),
+                          // Remplace le début tapé par la valeur choisie.
+                          onPressed: () =>
+                              Navigator.of(context).pop([...before, value]),
+                        ),
+                  ],
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Annuler'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(text.split(',')),
+                child: const Text('Ajouter'),
+              ),
+            ],
+          );
+        },
       ),
     );
-    if (added != true || !mounted) return;
+    if (added == null || !mounted) return;
     final all = [...list];
-    for (final part in text.split(',')) {
+    for (final part in added) {
       final value = part.trim();
       if (value.isNotEmpty && !all.contains(value)) all.add(value);
     }
@@ -337,6 +390,7 @@ class _EditScreenState extends State<EditScreen> {
 
   List<Widget> _chips(
     String kind,
+    List<String> known,
     List<String> list,
     ValueSetter<List<String>> set, {
     Widget? avatar,
@@ -356,7 +410,7 @@ class _EditScreenState extends State<EditScreen> {
       ),
     ActionChip(
       label: Text('+ $kind'),
-      onPressed: () => _addTo(kind, list, set),
+      onPressed: () => _addTo(kind, known, list, set),
     ),
   ];
 
@@ -443,12 +497,14 @@ class _EditScreenState extends State<EditScreen> {
                             children: [
                               ..._chips(
                                 'étiquette',
+                                widget.tags,
                                 _entry.tags,
                                 (v) => _entry.tags = v,
                                 prefix: '#',
                               ),
                               ..._chips(
                                 'personne',
+                                widget.people,
                                 _entry.people,
                                 (v) => _entry.people = v,
                                 avatar: personIcon,
