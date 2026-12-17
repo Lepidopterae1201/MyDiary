@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
@@ -128,3 +130,17 @@ class DateHeader extends StatelessWidget {
 
 /// Une personne : son icône et son prénom.
 const personIcon = Icon(Icons.person_outline, size: 18);
+
+/// Appelle [refresh] toutes les 10 s, sauf en arrière-plan. `inactive` compte
+/// comme premier plan : sur PC, la fenêtre sans focus reste visible.
+Timer refreshTimer(VoidCallback refresh) =>
+    Timer.periodic(const Duration(seconds: 10), (_) {
+      switch (WidgetsBinding.instance.lifecycleState) {
+        case AppLifecycleState.hidden ||
+            AppLifecycleState.paused ||
+            AppLifecycleState.detached:
+          return;
+        case _:
+          refresh();
+      }
+    });

@@ -2163,4 +2163,168 @@ void main() {
       await stop(tester);
     });
   });
+
+  group('rafraîchissement', () {
+    const path = '2026/12/a.md';
+
+    Future<void> wait(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open(WidgetTester tester, String text) async {
+      write(path, text);
+      await start(tester, folder: root.path);
+      await tester.tap(find.byType(ListTile));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('un fichier arrivé apparaît dans les 10 s', (tester) async {
+      write(path, entry);
+      await start(tester, folder: root.path);
+      await tester.enterText(find.byKey(const Key('recherche')), 'e');
+      await tester.pumpAndSettle();
+      final focus = FocusManager.instance.primaryFocus;
+      write('2026/12/b.md', 'Arrivée\n');
+      await wait(tester);
+
+      expect(find.text('Arrivée'), findsOneWidget);
+      expect(find.text('Effacer'), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, focus);
+      await stop(tester);
+    });
+
+    testWidgets('un conflit arrivé fait apparaître le bandeau', (tester) async {
+      write(path, entry);
+      await start(tester, folder: root.path);
+      write('2026/12/a.sync-conflict-20261217-101010-ABCDEFG.md', 'Autre');
+      await wait(tester);
+
+      expect(find.text('1 entrée a deux versions'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('l\'entrée ouverte suit le fichier', (tester) async {
+      final lines = List.generate(80, (i) => 'ligne $i').join('\n');
+      await open(tester, lines);
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      ScrollPosition scroll() =>
+          tester.state<ScrollableState>(find.byType(Scrollable).last).position;
+      final at = scroll().pixels;
+      expect(at, greaterThan(0));
+      write(path, '$lines\najout\n');
+      await wait(tester);
+
+      expect(find.textContaining('ajout', findRichText: true), findsOneWidget);
+      expect(scroll().pixels, at);
+      await stop(tester);
+    });
+
+    testWidgets('une photo arrivée après le texte s\'affiche', (tester) async {
+      await open(tester, 'Texte\n\n![i](a/i.png)\n');
+      expect(find.byType(Image), findsNothing);
+      write('2026/12/a/i.png', 'x');
+      await wait(tester);
+
+      expect(find.byType(Image), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets(
+      'entrée ouverte supprimée ailleurs : « Cette entrée n\'existe plus. », '
+      'sans plantage',
+      (tester) async {
+        await open(tester, entry);
+        File(p.join(root.path, path)).deleteSync();
+        await wait(tester);
+
+        expect(find.text('Cette entrée n\'existe plus.'), findsOneWidget);
+        expect(find.byTooltip('Supprimer'), findsNothing);
+        expect(find.byTooltip('Modifier'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        write(path, 'Revenue\n');
+        await wait(tester);
+        expect(
+          find.textContaining('Revenue', findRichText: true),
+          findsOneWidget,
+        );
+        await stop(tester);
+      },
+    );
+
+    testWidgets('dossier ou autorisation perdus : le texte reste affiché', (
+      tester,
+    ) async {
+      await open(tester, 'Texte\n');
+      device.access = false;
+      write(path, 'Autre\n');
+      await wait(tester);
+      expect(find.textContaining('Texte', findRichText: true), findsOneWidget);
+
+      device.access = true;
+      root.renameSync(p.join(tmp.path, 'ailleurs'));
+      await wait(tester);
+      expect(find.textContaining('Texte', findRichText: true), findsOneWidget);
+      expect(find.text('Cette entrée n\'existe plus.'), findsNothing);
+      await stop(tester);
+    });
+
+    testWidgets('supprimer une entrée changée entre-temps : rien de supprimé', (
+      tester,
+    ) async {
+      await open(tester, 'Ancien\n');
+      await tester.tap(find.byTooltip('Supprimer'));
+      await tester.pumpAndSettle();
+      write(path, 'Nouveau\n');
+      await wait(tester);
+      // Sous le dialogue, ce que l'auteur confirme ne bouge pas.
+      expect(find.textContaining('Ancien', findRichText: true), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Supprimer'));
+      await tester.pumpAndSettle();
+
+      expect(File(p.join(root.path, path)).readAsStringSync(), 'Nouveau\n');
+      expect(find.textContaining('rien n\'a été supprimé'), findsOneWidget);
+      expect(
+        find.textContaining('Nouveau', findRichText: true),
+        findsOneWidget,
+      );
+      await stop(tester);
+    });
+
+    testWidgets('rien en arrière-plan', (tester) async {
+      write(path, entry);
+      await start(tester, folder: root.path);
+      await states(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]);
+      write('2026/12/b.md', 'Arrivée\n');
+      await tester.pump(const Duration(seconds: 30));
+      final rows = await index.select(index.indexedEntries).get();
+
+      expect(rows, hasLength(1));
+      await states(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      await stop(tester);
+    });
+
+    testWidgets('éditeur ouvert : saisie intacte', (tester) async {
+      await open(tester, 'Ancien\n');
+      await tester.tap(find.byTooltip('Modifier'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'Ma saisie');
+      write(path, 'Nouveau\n');
+      await wait(tester);
+
+      expect(find.text('Ma saisie'), findsOneWidget);
+      await stop(tester);
+    });
+  });
 }

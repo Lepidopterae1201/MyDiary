@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 // `flutter_markdown_plus` lit le thème de `flutter/material`, pas celui de
 // `material_ui` : il faut lui en fournir un.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as fm;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,11 +73,80 @@ class _ReadScreenState extends State<ReadScreen> {
   late String _path = widget.path;
   late Future<(Entry, List<File>)> _loaded = _load();
   bool _busy = false;
+  late final Timer _tick;
+  bool _refreshing = false;
 
-  Future<(Entry, List<File>)> _load() async => (
-    parseEntry(await widget.store.read(_path)),
-    widget.store.attachmentsOf(_path),
-  );
+  /// Ce qui est affiché ; [_text] est `null` sans texte lu.
+  String? _text;
+  List<String> _files = const [];
+
+  /// Le fichier a été supprimé ou renommé ailleurs.
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = refreshTimer(_refresh);
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  (Entry, List<File>) _show(String text, List<File> files) {
+    _text = text;
+    _files = [for (final f in files) f.path];
+    return (parseEntry(text), files);
+  }
+
+  Future<(Entry, List<File>)> _load() async {
+    _text = null;
+    final text = await widget.store.read(_path);
+    return _show(text, widget.store.attachmentsOf(_path));
+  }
+
+  /// Ne recharge que si le texte ou les pièces jointes ont changé : ni
+  /// clignotement, ni défilement perdu.
+  Future<void> _refresh() async {
+    // Occupé : ce que l'auteur est en train de confirmer ne bouge pas.
+    if (_busy || _refreshing) return;
+    _refreshing = true;
+    final path = _path;
+    bool stale() => !mounted || _busy || path != _path;
+    try {
+      // Sans autorisation, un fichier présent peut paraître absent.
+      if (!await widget.device.hasAccess()) return;
+      final text = await widget.store.read(path);
+      final files = widget.store.attachmentsOf(path);
+      if (stale() ||
+          text == _text &&
+              listEquals([for (final f in files) f.path], _files)) {
+        return;
+      }
+      setState(() {
+        _gone = false;
+        _loaded = Future.value(_show(text, files));
+      });
+    } on FileSystemException {
+      // Absent, et non illisible (écriture en cours) ou dossier disparu.
+      final type = FileSystemEntity.typeSync(
+        p.join(widget.store.root.path, path),
+      );
+      if (!stale() &&
+          !_gone &&
+          type == FileSystemEntityType.notFound &&
+          widget.store.root.existsSync()) {
+        setState(() {
+          _gone = true;
+          _text = null;
+        });
+      }
+    } finally {
+      _refreshing = false;
+    }
+  }
 
   Future<void> _edit() async {
     if (_busy) return;
@@ -146,6 +217,8 @@ class _ReadScreenState extends State<ReadScreen> {
   Future<void> _delete() async {
     if (_busy) return;
     _busy = true;
+    final seen = _text;
+    var changed = false;
     try {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -171,6 +244,16 @@ class _ReadScreenState extends State<ReadScreen> {
       final messenger = ScaffoldMessenger.of(context);
       var deleted = false;
       try {
+        // Pas de suppression d'un texte que l'auteur n'a pas vu.
+        if (seen != null && await widget.store.read(_path) != seen) {
+          changed = true;
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('Cette entrée a changé : rien n\'a été supprimé.'),
+            ),
+          );
+          return;
+        }
         await widget.store.delete(_path);
         deleted = true;
       } catch (e) {
@@ -183,6 +266,7 @@ class _ReadScreenState extends State<ReadScreen> {
       if (deleted && mounted) Navigator.of(context).pop();
     } finally {
       _busy = false;
+      if (changed) await _refresh();
     }
   }
 
@@ -196,7 +280,7 @@ class _ReadScreenState extends State<ReadScreen> {
         child: FutureBuilder(
           future: _loaded,
           builder: (context, snapshot) {
-            final data = snapshot.data;
+            final data = _gone ? null : snapshot.data;
             return Scaffold(
               appBar: AppBar(
                 leading: IconButton(
@@ -221,14 +305,22 @@ class _ReadScreenState extends State<ReadScreen> {
                       icon: const Icon(Icons.edit),
                     ),
                   ],
-                  IconButton(
-                    tooltip: 'Supprimer',
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete),
-                  ),
+                  if (!_gone)
+                    IconButton(
+                      tooltip: 'Supprimer',
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete),
+                    ),
                 ],
               ),
-              body: snapshot.hasError
+              body: _gone
+                  ? Center(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: const Text('Cette entrée n\'existe plus.'),
+                      ),
+                    )
+                  : snapshot.hasError
                   ? const Center(child: Text('Lecture impossible.'))
                   : data == null
                   ? const SizedBox()

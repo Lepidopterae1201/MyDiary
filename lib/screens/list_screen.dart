@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -65,6 +66,8 @@ class ListScreen extends StatefulWidget {
 class _ListScreenState extends State<ListScreen> {
   late final Stream<List<IndexedEntry>> _entries = widget.index.watchEntries();
   late final AppLifecycleListener _lifecycle;
+  late final Timer _tick;
+  bool _refreshing = false;
   String? _error;
   List<Conflict> _conflicts = const [];
   bool _synced = false;
@@ -87,6 +90,18 @@ class _ListScreenState extends State<ListScreen> {
     _lifecycle = AppLifecycleListener(onResume: _sync);
     _sync();
     _readBackup();
+    _tick = refreshTimer(_refresh);
+  }
+
+  /// Les fichiers arrivés d'ailleurs ; jamais deux passes à la fois.
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      await _sync();
+    } finally {
+      _refreshing = false;
+    }
   }
 
   Future<void> _readBackup() async {
@@ -205,6 +220,7 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _tick.cancel();
     _text.dispose();
     _searchFocus.dispose();
     _scroll.dispose();
