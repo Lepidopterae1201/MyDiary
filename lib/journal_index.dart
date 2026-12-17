@@ -25,6 +25,17 @@ class StringsConverter extends TypeConverter<List<String>, String> {
   String toSql(List<String> value) => jsonEncode(value);
 }
 
+class TrackersConverter extends TypeConverter<Map<String, Object>, String> {
+  const TrackersConverter();
+
+  @override
+  Map<String, Object> fromSql(String fromDb) =>
+      Map<String, Object>.from(jsonDecode(fromDb) as Map);
+
+  @override
+  String toSql(Map<String, Object> value) => jsonEncode(value);
+}
+
 @DataClassName('IndexedEntry')
 class IndexedEntries extends Table {
   TextColumn get path => text()();
@@ -43,6 +54,11 @@ class IndexedEntries extends Table {
   /// Texte, étiquettes et personnes, passés par [normalize].
   TextColumn get search => text()();
   BoolColumn get favorite => boolean()();
+
+  /// Valeurs des suivis : nombres ou textes.
+  TextColumn get trackers => text()
+      .map(const TrackersConverter())
+      .withDefault(const Constant('{}'))();
 
   @override
   Set<Column> get primaryKey => {path};
@@ -63,7 +79,7 @@ class JournalIndex extends _$JournalIndex {
       );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   /// L'index se reconstruit : au changement de schéma, la table repart vide.
   @override
@@ -126,6 +142,7 @@ class JournalIndex extends _$JournalIndex {
                   [entry.body, ...entry.tags, ...entry.people].join('\n'),
                 ),
           favorite: entry?.favorite ?? false,
+          trackers: entry?.trackers ?? {},
         ),
       );
     }

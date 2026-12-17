@@ -179,6 +179,28 @@ void main() {
     },
   );
 
+  test('les suivis : lus, absents, illisibles, retirés', () async {
+    final a = write(
+      'a.md',
+      '---\nsuivis:\n  Sport: 45\n  Repas: riz\n---\nun',
+    );
+    write('b.md', 'deux');
+    write('c.md', '').writeAsBytesSync([0xff, 0xfe, 0x00]);
+    await index.sync(store);
+    Future<Map<String, Map<String, Object>>> byPath() async => {
+      for (final r in await rows()) r.path: r.trackers,
+    };
+    expect(await byPath(), {
+      'a.md': {'Sport': 45, 'Repas': 'riz'},
+      'b.md': <String, Object>{},
+      'c.md': <String, Object>{},
+    });
+
+    a.writeAsStringSync('---\n---\nun');
+    await index.sync(store);
+    expect((await byPath())['a.md'], isEmpty);
+  });
+
   test('deux synchros à la fois : pas de ligne ressuscitée', () async {
     final a = write('a.md', 'un');
     final slow = SlowStore(root);
