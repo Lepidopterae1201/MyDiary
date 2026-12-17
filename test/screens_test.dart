@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/rendering.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:my_diary/backup.dart';
 import 'package:my_diary/drafts.dart';
 import 'package:my_diary/entry.dart';
 import 'package:my_diary/journal_index.dart';
@@ -15,6 +17,7 @@ import 'package:my_diary/main.dart';
 import 'package:my_diary/screens/edit_screen.dart';
 import 'package:my_diary/screens/list_screen.dart';
 import 'package:my_diary/screens/read_screen.dart';
+import 'package:my_diary/screens/settings_screen.dart';
 import 'package:my_diary/screens/setup_screen.dart';
 import 'package:path/path.dart' as p;
 
@@ -23,6 +26,21 @@ class FakeDevice extends Device {
   String? picked;
   String? saved;
   List<String> files = [];
+  String? archive;
+  String? backups;
+  DateTime? last = DateTime.now();
+  int picks = 0;
+
+  @override
+  Future<String?> pickArchive() async => archive;
+  @override
+  Future<DateTime?> lastBackup() async => last;
+  @override
+  Future<void> saveLastBackup(DateTime date) async => last = date;
+  @override
+  Future<String?> backupFolder() async => backups;
+  @override
+  Future<void> saveBackupFolder(String path) async => backups = path;
 
   @override
   Future<List<String>> pickFiles() async => files;
@@ -31,7 +49,11 @@ class FakeDevice extends Device {
   @override
   Future<bool> requestAccess() async => access;
   @override
-  Future<String?> pickFolder() async => picked;
+  Future<String?> pickFolder([String title = '']) async {
+    picks++;
+    return picked;
+  }
+
   @override
   Future<void> saveFolder(String path) async => saved = path;
 }
@@ -952,5 +974,207 @@ void main() {
     expect(searchFocused(tester), isFalse);
     expect(tester.testTextInput.isVisible, isFalse);
     await stop(tester);
+  });
+
+  /// Laisse avancer les vraies E/S (isolats) jusqu'à voir [finder].
+  Future<void> until(WidgetTester tester, Finder finder) async {
+    for (var i = 0; i < 500 && finder.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(finder, findsOneWidget);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> settings(WidgetTester tester) async {
+    await start(tester, folder: root.path);
+    await tester.tap(find.byTooltip('Réglages'));
+    await tester.pumpAndSettle();
+  }
+
+  Directory folder(String name) =>
+      Directory(p.join(tmp.path, name))..createSync();
+
+  List<String> zipped(Directory dir) {
+    final zip = dir.listSync().single as File;
+    return [
+      for (final f in ZipDecoder().decodeBytes(zip.readAsBytesSync())) f.name,
+    ]..sort();
+  }
+
+  testWidgets('Sauvegarder crée une archive et mémorise la date', (
+    tester,
+  ) async {
+    write('2026/12/a.md', entry);
+    final dest = folder('sauvegardes');
+    device
+      ..last = null
+      ..picked = dest.path;
+    await settings(tester);
+    expect(find.text('Aucune sauvegarde.'), findsOneWidget);
+
+    // Double appui : une seule sauvegarde, et l'écran ne se quitte pas.
+    await tester.tap(find.text('Sauvegarder maintenant'));
+    await tester.tap(find.text('Sauvegarder maintenant'));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pageBack();
+    await tester.pump();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+
+    await until(tester, find.textContaining('Sauvegarde enregistrée'));
+    expect(device.picks, 1);
+    expect(zipped(dest), ['2026/12/a.md']);
+    expect(device.backups, dest.path);
+    expect(device.last, isNotNull);
+    expect(find.textContaining('Dernière sauvegarde :'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('échec : message, date inchangée', (tester) async {
+    write('2026/12/a.md', entry);
+    final old = DateTime(2026, 1, 2, 3, 4);
+    device
+      ..last = old
+      ..backups = root.path;
+    await settings(tester);
+    await tester.tap(find.text('Sauvegarder maintenant'));
+
+    await until(
+      tester,
+      find.text('La destination ne peut pas être dans le journal.'),
+    );
+    expect(device.last, old);
+    // Le dossier en échec est oublié : il sera redemandé.
+    expect(device.backups, '');
+    await stop(tester);
+  });
+
+  testWidgets('sans autorisation, rien n\'est sauvegardé', (tester) async {
+    await settings(tester);
+    device.access = false;
+    await tester.tap(find.text('Sauvegarder maintenant'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Autorisez l\'accès'), findsOneWidget);
+    expect(device.picks, 0);
+    await stop(tester);
+  });
+
+  testWidgets('rappel après 8 jours, pas après 6 ni sans entrée', (
+    tester,
+  ) async {
+    const reminder = 'Aucune sauvegarde depuis plus de 7 jours.';
+    for (final (days, has, shown) in [
+      (8, true, true),
+      (6, true, false),
+      (8, false, false),
+    ]) {
+      if (has) {
+        write('2026/12/a.md', entry);
+      } else {
+        File(p.join(root.path, '2026/12/a.md')).deleteSync();
+      }
+      device.last = DateTime.now().subtract(Duration(days: days, hours: 1));
+      await start(tester, folder: root.path);
+      expect(find.text(reminder), shown ? findsOneWidget : findsNothing);
+      await stop(tester);
+    }
+  });
+
+  testWidgets('Restaurer propose d\'ouvrir le dossier', (tester) async {
+    write('2026/12/a.md', entry);
+    final zips = folder('zips');
+    final archive = await tester.runAsync(
+      () => createBackup(root, zips, DateTime(2026)),
+    );
+    final target = folder('restaure');
+    device
+      ..archive = archive!.path
+      ..picked = target.path;
+    await settings(tester);
+    await tester.tap(find.text('Restaurer une sauvegarde'));
+    // L'indicateur tourne sous le dialogue : `pumpAndSettle` n'aboutirait pas.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('dossier vide'), findsOneWidget);
+    await tester.tap(find.text('Choisir le dossier'));
+
+    await until(tester, find.text('Ouvrir'));
+    expect(File(p.join(target.path, '2026/12/a.md')).existsSync(), isTrue);
+    // Rien ne change sans confirmation.
+    expect(device.saved, isNull);
+    await tester.tap(find.text('Ouvrir'));
+    await tester.pumpAndSettle();
+    expect(device.saved, target.path);
+    expect(find.byType(SettingsScreen), findsNothing);
+    expect(
+      tester.widget<ListScreen>(find.byType(ListScreen)).store.root.path,
+      target.path,
+    );
+    await stop(tester);
+  });
+
+  testWidgets('Exporter les résultats n\'apparaît que pendant une recherche', (
+    tester,
+  ) async {
+    write('2026/12/a.md', entry);
+    write('2026/12/b.md', 'Autre chose.\n');
+    final dest = folder('exports');
+    device.picked = dest.path;
+    await start(tester, folder: root.path);
+    expect(find.text('Exporter les résultats'), findsNothing);
+    await tester.enterText(find.byKey(const Key('recherche')), 'belle');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Exporter les résultats'));
+
+    await until(tester, find.textContaining('Export enregistré'));
+    expect(zipped(dest), ['2026/12/a.md']);
+    await stop(tester);
+  });
+
+  testWidgets('changer de dossier depuis les réglages', (tester) async {
+    final other = folder('autre');
+    device.picked = other.path;
+    await settings(tester);
+    await tester.tap(find.text('Changer le dossier du journal'));
+    await tester.pumpAndSettle();
+    expect(device.saved, other.path);
+    expect(find.byType(SettingsScreen), findsNothing);
+    expect(
+      tester.widget<ListScreen>(find.byType(ListScreen)).store.root.path,
+      other.path,
+    );
+    await stop(tester);
+  });
+
+  test('chemin réel d\'une archive choisie', () {
+    String? path(String uri) => archivePath(Uri.parse(uri));
+    const docs = 'content://com.android.externalstorage.documents/document';
+    expect(path('file:///home/a%20b.zip'), '/home/a b.zip');
+    expect(
+      path('$docs/primary%3ADownload%2Fj.zip'),
+      '/storage/emulated/0/Download/j.zip',
+    );
+    expect(path('$docs/1A2B-3C4D%3Aj.zip'), '/storage/1A2B-3C4D/j.zip');
+    expect(path('$docs/home%3Aj.zip'), '/storage/emulated/0/Documents/j.zip');
+    expect(
+      path(
+        'content://com.android.providers.downloads.documents/document/'
+        'raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2Fj.zip',
+      ),
+      '/storage/emulated/0/Download/j.zip',
+    );
+    expect(
+      path(
+        'content://com.android.providers.downloads.documents/document/msf%3A12',
+      ),
+      isNull,
+    );
   });
 }

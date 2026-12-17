@@ -52,6 +52,15 @@ class MyDiaryApp extends StatefulWidget {
 
 class _MyDiaryAppState extends State<MyDiaryApp> {
   late String? _folder = widget.folder;
+  final _navigator = GlobalKey<NavigatorState>();
+
+  /// Fait de [path] le dossier du journal et revient à la liste.
+  Future<void> _open(String path) async {
+    await widget.device.saveFolder(path);
+    if (!mounted) return;
+    _navigator.currentState!.popUntil((route) => route.isFirst);
+    setState(() => _folder = path);
+  }
 
   /// Renvoie un message d'erreur, ou `null` (choisi ou annulé).
   Future<String?> _choose() async {
@@ -65,8 +74,7 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
       if (path == '/' || !Directory(path).existsSync()) {
         return 'Ce dossier est inaccessible.';
       }
-      await widget.device.saveFolder(path);
-      if (mounted) setState(() => _folder = path);
+      await _open(path);
       return null;
     } catch (e) {
       return 'Impossible de choisir le dossier : $e';
@@ -78,6 +86,7 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
     final folder = _folder;
     return MaterialApp(
       title: 'MyDiary',
+      navigatorKey: _navigator,
       theme: carnetTheme(Brightness.light),
       darkTheme: carnetTheme(Brightness.dark),
       home: folder == null
@@ -89,6 +98,7 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
               drafts: widget.drafts,
               store: widget.openStore(Directory(folder)),
               onChoose: _choose,
+              onOpen: _open,
             ),
     );
   }

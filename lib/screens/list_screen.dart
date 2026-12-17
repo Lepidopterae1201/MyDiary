@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backup.dart';
 import '../drafts.dart';
 import '../journal_index.dart';
 import '../journal_store.dart';
@@ -8,6 +11,7 @@ import '../search.dart';
 import '../widgets.dart';
 import 'edit_screen.dart';
 import 'read_screen.dart';
+import 'settings_screen.dart';
 import 'setup_screen.dart';
 
 const _months = [
@@ -38,6 +42,7 @@ class ListScreen extends StatefulWidget {
     required this.drafts,
     required this.store,
     required this.onChoose,
+    required this.onOpen,
   });
 
   final Device device;
@@ -47,6 +52,9 @@ class ListScreen extends StatefulWidget {
 
   /// Choisit un autre dossier ; renvoie un message d'erreur, ou `null`.
   final Future<String?> Function() onChoose;
+
+  /// Ouvre ce dossier comme journal.
+  final Future<void> Function(String path) onOpen;
 
   @override
   State<ListScreen> createState() => _ListScreenState();
@@ -58,6 +66,11 @@ class _ListScreenState extends State<ListScreen> {
   String? _error;
   bool _synced = false;
   bool _opening = false;
+  bool _exporting = false;
+
+  /// Dernière sauvegarde ; [_dated] tant qu'elle n'est pas lue : pas de rappel.
+  DateTime? _backup;
+  bool _dated = false;
 
   /// Gardés ici : ils survivent à l'ouverture d'une entrée.
   final _query = Query();
@@ -70,6 +83,64 @@ class _ListScreenState extends State<ListScreen> {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _sync);
     _sync();
+    _readBackup();
+  }
+
+  Future<void> _readBackup() async {
+    final date = await widget.device.lastBackup();
+    if (mounted) {
+      setState(() {
+        _backup = date;
+        _dated = true;
+      });
+    }
+  }
+
+  Future<void> _settings() async {
+    _searchFocus.unfocus();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(
+          device: widget.device,
+          root: widget.store.root,
+          onChoose: widget.onChoose,
+          onOpen: widget.onOpen,
+        ),
+      ),
+    );
+    // Le journal a pu changer sur place : restauré dans son dossier vide.
+    if (!mounted) return;
+    await _readBackup();
+    await _sync();
+  }
+
+  Future<void> _export(List<IndexedEntry> found) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    // Le résultat s'affiche même si on a quitté la liste entre-temps.
+    final messenger = ScaffoldMessenger.of(context);
+    final paths = [for (final row in found) row.path];
+    String? message;
+    try {
+      final dest = await widget.device.pickUsableFolder('Dossier de l\'export');
+      if (dest != null) {
+        final file = await exportEntries(
+          widget.store.root,
+          paths,
+          Directory(dest),
+          DateTime.now(),
+        );
+        message = 'Export enregistré : ${file.path}';
+      }
+    } on BackupException catch (e) {
+      message = e.message;
+    } catch (e) {
+      message = 'L\'export a échoué : $e';
+    }
+    if (mounted) setState(() => _exporting = false);
+    if (message != null) {
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   @override
@@ -169,7 +240,16 @@ class _ListScreenState extends State<ListScreen> {
     child: FocusScope(
       autofocus: true,
       child: Scaffold(
-        appBar: AppBar(title: const Text('MyDiary')),
+        appBar: AppBar(
+          title: const Text('MyDiary'),
+          actions: [
+            IconButton(
+              tooltip: 'Réglages',
+              onPressed: _settings,
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ],
+        ),
         floatingActionButton: FloatingActionButton(
           tooltip: 'Nouvelle entrée',
           onPressed: _create,
@@ -215,8 +295,26 @@ class _ListScreenState extends State<ListScreen> {
                   return CustomScrollView(
                     controller: _scroll,
                     slivers: [
+                      if (rows.isNotEmpty && _overdue)
+                        SliverToBoxAdapter(
+                          child: MaterialBanner(
+                            content: Text(
+                              _backup == null
+                                  ? 'Aucune sauvegarde du journal.'
+                                  : 'Aucune sauvegarde depuis plus de 7 jours.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: _settings,
+                                child: const Text('Sauvegarder'),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (rows.isNotEmpty || !_query.isEmpty)
                         SliverToBoxAdapter(child: _search(rows)),
+                      if (!_query.isEmpty && found.isNotEmpty)
+                        SliverToBoxAdapter(child: _exportButton(found)),
                       if (found.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
@@ -250,6 +348,23 @@ class _ListScreenState extends State<ListScreen> {
         ),
       ),
     ),
+  );
+
+  bool get _overdue =>
+      _dated &&
+      (_backup == null ||
+          DateTime.now().difference(_backup!) > const Duration(days: 7));
+
+  Widget _exportButton(List<IndexedEntry> found) => Column(
+    children: [
+      TextButton.icon(
+        onPressed: _exporting ? null : () => _export(found),
+        icon: const Icon(Icons.archive_outlined),
+        label: const Text('Exporter les résultats'),
+      ),
+      if (_exporting)
+        const LinearProgressIndicator(semanticsLabel: 'Export en cours'),
+    ],
   );
 
   /// La recherche et les filtres ; les valeurs proposées viennent des lignes.
