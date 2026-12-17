@@ -1705,6 +1705,43 @@ void main() {
     'Verrouiller l\'appli',
   );
 
+  testWidgets('écran sécurisé en échec : le verrou se désactive quand même', (
+    tester,
+  ) async {
+    device
+      ..system = true
+      ..lock = true
+      ..canAuth = false
+      ..secureThrows = true;
+    await start(tester, folder: root.path);
+    await tester.tap(find.text('Déverrouiller'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Désactiver le verrou'));
+    await tester.pumpAndSettle();
+    expect(device.lock, false);
+    expect(find.text('Désactiver le verrou'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('écran sécurisé en échec : l\'interrupteur suit le réglage', (
+    tester,
+  ) async {
+    device
+      ..system = true
+      ..secureThrows = true;
+    await start(tester, folder: root.path);
+    await tester.tap(find.byTooltip('Réglages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      true,
+    );
+    expect(find.text('Verrou activé.'), findsOneWidget);
+    await stop(tester);
+  });
+
   testWidgets('Android sans verrouillage système : activation refusée', (
     tester,
   ) async {

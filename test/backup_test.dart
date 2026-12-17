@@ -191,6 +191,22 @@ void main() {
     await expectRefused(archive);
   });
 
+  test('erreur imprévue : seule la restauration accuse l\'archive', () {
+    String message({bool restoring = false}) {
+      try {
+        guard('Échec', () => throw StateError('boum'), restoring: restoring);
+      } on BackupException catch (e) {
+        return e.message;
+      }
+    }
+
+    expect(message(), 'Échec : Bad state: boum');
+    expect(
+      message(restoring: true),
+      'Échec : archive illisible ou endommagée.',
+    );
+  });
+
   test('export : seulement les entrées données', () async {
     fill();
     write('2026/12/autre.md', [2]);

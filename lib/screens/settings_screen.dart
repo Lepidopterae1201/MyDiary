@@ -190,7 +190,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (!await device.checkCode(code!)) return 'Code incorrect.';
         await device.setLockEnabled(false);
       }
-      await device.setSecureScreen(on);
+      try {
+        await device.setSecureScreen(on);
+      } catch (e) {
+        // Le réglage est déjà écrit : il doit être relu.
+        debugPrint('Écran sécurisé indisponible : $e');
+      }
       await _read();
       return on ? 'Verrou activé.' : 'Verrou désactivé.';
     });

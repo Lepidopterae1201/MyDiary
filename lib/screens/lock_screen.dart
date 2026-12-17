@@ -296,10 +296,15 @@ class _LockScreenState extends State<LockScreen> {
   Future<void> _disable() async {
     try {
       await _device.setLockEnabled(false);
-      await _device.setSecureScreen(false);
     } catch (e) {
       if (mounted) setState(() => _message = 'Échec : $e');
       return;
+    }
+    try {
+      await _device.setSecureScreen(false);
+    } catch (e) {
+      // Le verrou est déjà désactivé : ne pas retenir l'auteur.
+      debugPrint('Écran sécurisé indisponible : $e');
     }
     if (mounted) widget.onUnlock();
   }

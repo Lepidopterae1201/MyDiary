@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:archive/archive_io.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import 'journal_store.dart';
@@ -47,7 +48,7 @@ Future<File> createBackup(
   final root = journal.path, dest = destination.path;
   final name = backupName(now);
   return Isolate.run(
-    () => _guard(
+    () => guard(
       'La sauvegarde a échoué',
       () => _write(root, dest, name, () => _walk(root, '')),
     ),
@@ -65,7 +66,7 @@ Future<File> exportEntries(
   final name = _zipName('export', now);
   final entries = [...paths];
   return Isolate.run(
-    () => _guard(
+    () => guard(
       'L\'export a échoué',
       () => _write(root, dest, name, () => _selection(root, entries)),
     ),
@@ -77,11 +78,17 @@ Future<File> exportEntries(
 Future<void> restoreBackup(File archive, Directory target) {
   final source = archive.path, dest = target.path;
   return Isolate.run(
-    () => _guard('La restauration a échoué', () => _restore(source, dest)),
+    () => guard(
+      'La restauration a échoué',
+      () => _restore(source, dest),
+      restoring: true,
+    ),
   );
 }
 
-T _guard<T>(String failure, T Function() body) {
+/// [restoring] : seule la lecture d'une archive permet de l'accuser.
+@visibleForTesting
+T guard<T>(String failure, T Function() body, {bool restoring = false}) {
   try {
     return body();
   } on BackupException {
@@ -90,8 +97,10 @@ T _guard<T>(String failure, T Function() body) {
     throw BackupException(
       '$failure : ${e.osError?.message ?? e.message} (${e.path})',
     );
-  } catch (_) {
-    throw BackupException('$failure : archive illisible ou endommagée.');
+  } catch (e) {
+    throw BackupException(
+      '$failure : ${restoring ? 'archive illisible ou endommagée.' : e}',
+    );
   }
 }
 
