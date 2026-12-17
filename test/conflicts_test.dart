@@ -226,4 +226,21 @@ void main() {
     expect(trashed(copy), 'ancienne copie');
     expect(trashed(copy.replaceFirst('.md', '-2.md')), theirs);
   });
+
+  test('.stignore créé avec (?d)*.tmp s\'il manque', () {
+    store.createStignore();
+    expect(text('.stignore'), '(?d)*.tmp\n');
+  });
+
+  test('.stignore existant intact', () {
+    put('.stignore', 'à moi');
+    store.createStignore();
+    expect(text('.stignore'), 'à moi');
+  });
+
+  test('.stignore impossible à créer : aucune erreur, rien de recréé', () {
+    final missing = Directory('${root.path}/absent');
+    JournalStore(missing).createStignore();
+    expect(missing.existsSync(), isFalse);
+  });
 }

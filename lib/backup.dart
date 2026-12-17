@@ -39,7 +39,10 @@ String _zipName(String prefix, DateTime now) {
 
 String backupName(DateTime now) => _zipName('journal', now);
 
-/// Tout le journal, sans les fichiers temporaires, `.stfolder` ni les liens.
+/// Les fichiers propres à Syncthing, à chaque appareil les siens.
+const _syncFiles = {'.stfolder', '.stignore', '.stversions'};
+
+/// Tout le journal, sans les fichiers temporaires ou de Syncthing ni les liens.
 Future<File> createBackup(
   Directory journal,
   Directory destination,
@@ -73,7 +76,8 @@ Future<File> exportEntries(
   );
 }
 
-/// Restaure dans [target], qui doit exister et être vide. Rien n'y est écrit
+/// Restaure dans [target], qui doit exister et être vide, `.stignore` mis à
+/// part : l'appli le crée dans tout dossier ouvert comme journal. Rien n'y est écrit
 /// tant que toute l'archive n'a pas été vérifiée.
 Future<void> restoreBackup(File archive, Directory target) {
   final source = archive.path, dest = target.path;
@@ -112,7 +116,7 @@ List<String> _walk(String root, String prefix) {
     p.join(root, prefix),
   ).listSync(followLinks: false)) {
     final name = p.basename(item.path);
-    if (name == '.stfolder' || name.endsWith('.tmp')) continue;
+    if (_syncFiles.contains(name) || name.endsWith('.tmp')) continue;
     if (item is File) found.add('$prefix$name');
     if (item is Directory) {
       final inside = _walk(root, '$prefix$name/');
@@ -298,7 +302,8 @@ void _verify(String path, Map<String, int> sizes) {
 
 void _restore(String archive, String target) {
   final root = Directory(target);
-  if (!root.existsSync() || root.listSync().isNotEmpty) {
+  if (!root.existsSync() ||
+      root.listSync().any((f) => p.basename(f.path) != '.stignore')) {
     throw BackupException(
       'Le dossier de restauration doit exister et être vide.',
     );

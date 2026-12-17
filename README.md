@@ -14,7 +14,8 @@ Markdown, lisible sans l'appli.
 - Aucune permission réseau dans la version de release.
 
 Depuis l'étape 2 : recherche, filtres, favoris, export, sauvegarde et
-verrouillage. Pas encore : synchronisation.
+verrouillage. Depuis l'étape 3 : résolution des conflits de synchronisation ;
+le transport est confié à [Syncthing](#synchroniser-le-téléphone-et-le-pc).
 Les fichiers sont en clair : le chiffrement du téléphone et du disque du PC les
 protège.
 
@@ -82,6 +83,82 @@ alors sans verrou ; en choisir un nouveau dans les réglages.
 **Limite** : le verrou protège l'appli, pas les fichiers. Les entrées restent
 en clair dans le dossier du journal ; seul le chiffrement du disque ou du
 téléphone les protège.
+
+## Synchroniser le téléphone et le PC
+
+L'appli n'a aucun accès au réseau : Syncthing copie les fichiers du journal
+entre les deux appareils, quand ils sont allumés sur le réseau de la maison.
+Rien de ce qui suit n'est fait par l'appli.
+
+### 1. Sauvegarder
+
+Avant la première association, faire une sauvegarde **sur chaque appareil**
+(Réglages, « Sauvegarder maintenant »).
+
+### 2. Installer Syncthing
+
+**PC (NixOS)**, dans `configuration.nix`, en remplaçant `<votre-nom>` :
+
+```nix
+services.syncthing = {
+  enable = true;
+  user = "<votre-nom>";
+  group = "users";
+  dataDir = "/home/<votre-nom>";
+  openDefaultPorts = true;
+  # Sans ces deux lignes, les appareils et dossiers ajoutés dans
+  # l'interface peuvent être supprimés au redémarrage du service.
+  overrideDevices = false;
+  overrideFolders = false;
+  settings.options = {
+    globalAnnounceEnabled = false;
+    relaysEnabled = false;
+    natEnabled = false;
+    localAnnounceEnabled = true;
+  };
+};
+```
+
+Puis `sudo nixos-rebuild switch`. L'interface est à
+<http://127.0.0.1:8384> ; lui donner un mot de passe quand elle le propose.
+
+**Téléphone** : installer
+[Syncthing-Fork](https://f-droid.org/packages/com.github.catfriend1.syncthingfork)
+depuis F-Droid (l'appli officielle est abandonnée). Lui donner les
+autorisations demandées, désactiver pour elle l'optimisation de la batterie et
+vérifier ses « Conditions d'exécution » (Wi-Fi de la maison).
+
+### 3. Associer et partager
+
+1. Ajouter chaque appareil sur l'autre, avec son identifiant ou son code QR.
+2. Sur le PC, ajouter le dossier du journal et le partager avec le téléphone.
+3. Sur le téléphone, accepter le partage et choisir le dossier du journal,
+   en mode « Envoyer et recevoir » des deux côtés.
+4. Ouvrir ce même dossier dans MyDiary sur les deux appareils.
+
+À l'ouverture du journal, MyDiary crée le fichier `.stignore` s'il manque, pour
+que ses fichiers temporaires ne soient pas synchronisés. Ce fichier reste
+propre à chaque appareil. S'il existait déjà, l'appli n'y touche pas : y
+ajouter soi-même la ligne `(?d)*.tmp`.
+
+### 4. Activer la corbeille de Syncthing
+
+Sur **les deux** appareils : modifier le dossier partagé, « Gestion des
+versions » (*File Versioning*), choisir « Corbeille » (*Trash Can*). Un fichier
+supprimé ou remplacé par l'autre appareil est alors gardé dans `.stversions/`.
+Sans cela, une suppression ou un déplacement accidentel du dossier se propage
+sans retour possible. Ce n'est pas une sauvegarde : continuer à en faire.
+La sauvegarde de MyDiary n'inclut pas `.stversions/`.
+
+### 5. Rester sur le réseau de la maison
+
+Sur le PC, la configuration ci-dessus désactive la découverte globale, les
+relais et la traversée NAT. Sur le téléphone, dans les paramètres de
+Syncthing-Fork, « Options Syncthing » : désactiver « Recherche globale »,
+« Activer le relayage » et la traversée NAT ; laisser « Recherche locale ».
+
+Modifier ensuite la même entrée des deux côtés avant la synchronisation donne
+un conflit : la liste de MyDiary affiche un bandeau pour choisir.
 
 ## Tests
 

@@ -243,6 +243,23 @@ class JournalStore {
     }
   }
 
+  /// Empêche Syncthing de transporter les fichiers temporaires. Un
+  /// `.stignore` existant n'est jamais modifié.
+  void createStignore() {
+    final file = File(p.join(root.path, '.stignore'));
+    try {
+      file.createSync(exclusive: true);
+    } on FileSystemException {
+      return; // Déjà là, ou impossible : le journal s'ouvre quand même.
+    }
+    try {
+      file.writeAsStringSync('(?d)*.tmp\n', flush: true);
+    } on FileSystemException {
+      // Resté vide, il ne serait plus jamais complété.
+      _discard(null, file);
+    }
+  }
+
   /// Cache les photos jointes à la galerie Android.
   void _hideFromGallery() {
     try {

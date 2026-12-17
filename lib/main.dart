@@ -61,7 +61,11 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
     super.initState();
     // Avant le `MaterialApp` construit ensuite : servi en premier.
     WidgetsBinding.instance.addObserver(_back);
+    if (_folder case final folder?) _prepare(folder);
   }
+
+  void _prepare(String folder) =>
+      widget.openStore(Directory(folder)).createStignore();
 
   @override
   void dispose() {
@@ -81,6 +85,7 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
     }
     await widget.device.saveFolder(path);
     if (!mounted) return null;
+    _prepare(path);
     _navigator.currentState!.popUntil((route) => route.isFirst);
     setState(() => _folder = path);
     return null;

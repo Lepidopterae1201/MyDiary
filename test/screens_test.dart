@@ -213,6 +213,7 @@ void main() {
 
     // L'heure affichée est celle écrite, pas sa conversion en UTC.
     expect(find.text('16 déc. 2026, 21:30 · 4/5'), findsOneWidget);
+    expect(File(p.join(root.path, '.stignore')).existsSync(), isTrue);
     expect(find.text('Une belle journée.'), findsOneWidget);
     await stop(tester);
   });
@@ -424,6 +425,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(device.saved, root.path);
     expect(find.byType(ListScreen), findsOneWidget);
+    expect(File(p.join(root.path, '.stignore')).existsSync(), isTrue);
     await stop(tester);
   });
 

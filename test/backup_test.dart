@@ -69,6 +69,29 @@ void main() {
     expect(tree(destination).keys, [backupName(now)]);
   });
 
+  test('sauvegarde sans .stversions, .stignore ni .stfolder', () async {
+    write(entry, [1]);
+    write('.stignore', [2]);
+    write('.stfolder/marqueur', [3]);
+    write('.stversions/$entry', [4]);
+    write('2026/.stversions/x.md', [5]);
+
+    await restoreBackup(await createBackup(journal, destination, now), target);
+
+    expect(tree(target).keys, unorderedEquals(['2026', '2026/12', entry]));
+  });
+
+  test('restauration dans un dossier où seul .stignore existe', () async {
+    fill();
+    final archive = await createBackup(journal, destination, now);
+    final ignore = File('${target.path}/.stignore')..writeAsStringSync('à moi');
+
+    await restoreBackup(archive, target);
+
+    expect(File('${target.path}/$entry').existsSync(), isTrue);
+    expect(ignore.readAsStringSync(), 'à moi');
+  });
+
   test('destination dans le journal refusée, même par un lien', () async {
     fill();
     final inside = Directory('${journal.path}/copies')..createSync();
