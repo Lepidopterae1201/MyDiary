@@ -50,12 +50,10 @@ Map<String, num> _dailySums(List<IndexedEntry> rows, String name) {
   final sums = <String, num>{};
   for (final row in rows) {
     final value = row.trackers[name];
-    if (value is! num) continue;
-    sums.update(
-      row.date.substring(0, 10),
-      (s) => s + value,
-      ifAbsent: () => value,
-    );
+    if (value is! num || row.date.length < 10) continue;
+    final day = row.date.substring(0, 10);
+    if (DateTime.tryParse('${day}T00:00:00Z') == null) continue;
+    sums.update(day, (s) => s + value, ifAbsent: () => value);
   }
   return sums;
 }
@@ -111,7 +109,8 @@ List<TrackerStats> computeStats(
                 e.key.compareTo(_key(end)) > 0) {
               continue;
             }
-            final day = DateTime.parse('${e.key}T00:00:00Z');
+            final day = DateTime.tryParse('${e.key}T00:00:00Z');
+            if (day == null) continue;
             final i = day.difference(firstMonday).inDays ~/ 7;
             weeklyTotals[i] += e.value;
             if (e.value > 0) weeklyActive[i]++;

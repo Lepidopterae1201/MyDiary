@@ -122,4 +122,16 @@ void main() {
     expect(s.total, 7);
     expect(s.weeklyTotals, [0, 0, 7]);
   });
+
+  test('dates illisibles ignorées', () {
+    final s = one([
+      row('', {'Sport': 1}),
+      row('2026-12', {'Sport': 2}),
+      row('2026-12-xxT10:00:00', {'Sport': 4}),
+      row('2026-1x-05', {'Sport': 8}),
+      row('2026-12-02', {'Sport': 16}),
+    ], StatsPeriod.month);
+    expect(s.total, 16);
+    expect(s.activeDays, 1);
+  });
 }
