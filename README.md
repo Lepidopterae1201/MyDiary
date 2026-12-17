@@ -88,6 +88,22 @@ Régler aussi le téléphone (étape 5) avant de les associer.
 **Corbeille** (étape 4) : dans la fenêtre du partage, onglet « Préservation des
 fichiers », choisir « Style poubelle ».
 
+## Modèles et suivis
+
+Une nouvelle entrée commence par le texte du modèle par défaut (« Le soir » au
+départ). Le bouton « Modèle » de l'éditeur en propose un autre, ou « Aucun ».
+Dans **Réglages**, « Modèles » permet d'en créer, modifier ou supprimer, et de
+choisir le modèle par défaut (ou aucun).
+
+« Suivis » crée des champs à remplir dans chaque entrée : un nombre (avec une
+unité facultative, par exemple « min ») ou un texte. Supprimer un suivi ne
+change pas les entrées : les valeurs déjà saisies restent.
+
+Ces réglages sont dans le dossier caché `.mydiary/` du journal
+(`journal.yaml`, et un fichier par modèle dans `modeles/`) : ils sont
+synchronisés et sauvegardés avec les entrées. Un modèle supprimé va dans
+`.corbeille/`.
+
 ## Raccourcis
 
 `Ctrl+S` enregistre, `Échap` revient en arrière, `Ctrl+L` verrouille (si le

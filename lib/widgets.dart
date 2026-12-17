@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'journal_settings.dart';
@@ -208,3 +209,82 @@ Timer refreshTimer(VoidCallback refresh) =>
           refresh();
       }
     });
+
+/// Écran de réglage : largeur limitée, Échap revient en arrière, [message]
+/// lu par les lecteurs d'écran.
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({
+    super.key,
+    required this.title,
+    required this.children,
+    this.actions = const [],
+    this.message,
+  });
+
+  final String title;
+  final List<Widget> children;
+  final List<Widget> actions;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = this.message;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).maybePop(),
+      },
+      // Une portée : le focus perdu reste sous les raccourcis.
+      child: FocusScope(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(title: Text(title), actions: actions),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: contentWidth),
+              child: ListView(
+                children: [
+                  if (message != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(message),
+                      ),
+                    ),
+                  ...children,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// `true` si l'auteur choisit [action] ; le bouton par défaut ne fait rien.
+Future<bool> confirm(
+  BuildContext context,
+  String text,
+  String action, {
+  String cancel = 'Annuler',
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(text),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;

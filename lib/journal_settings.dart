@@ -239,7 +239,12 @@ class JournalSettings {
         // Illisible : laissé en place.
       }
     }
-    return found;
+    // Les fournis d'abord, dans leur ordre ; une clé redonnée garde sa place.
+    return {
+      for (final name in builtInTemplates.keys)
+        if (found.containsKey(name)) name: found[name]!,
+      ...found,
+    };
   }
 
   static String _model(String name) => '$_models/$name.md';

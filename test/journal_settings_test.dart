@@ -169,6 +169,11 @@ void main() {
     expect(settings.templates(), hasLength(5));
   });
 
+  test('modèles fournis d\'abord, dans l\'ordre de la spec', () {
+    settings.saveTemplate('Avant', 'a');
+    expect(settings.templates().keys, [...builtInTemplates.keys, 'Avant']);
+  });
+
   Matcher changed = throwsA(isA<TemplateChanged>());
 
   test('modèle changé sur le disque : TemplateChanged, contenu intact', () {

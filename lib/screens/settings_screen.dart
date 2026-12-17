@@ -7,6 +7,8 @@ import '../backup.dart';
 import '../theme.dart';
 import 'list_screen.dart';
 import 'setup_screen.dart';
+import 'templates_screen.dart';
+import 'trackers_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -219,6 +221,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  void _open(Widget screen) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => screen));
+
   /// Un code, tapé deux fois si [confirm] ; `null` si annulé.
   Future<String?> _codeDialog(String label, {required bool confirm}) =>
       showDialog<String>(
@@ -331,6 +337,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Text(message),
                         ),
                       ),
+                    // En dernier : le message du travail en cours reste visible.
+                    ListTile(
+                      enabled: !_busy,
+                      leading: const Icon(Icons.checklist),
+                      title: const Text('Suivis'),
+                      subtitle: const Text('Dépenses, repas, sport…'),
+                      onTap: () => _open(TrackersScreen(root: widget.root)),
+                    ),
+                    ListTile(
+                      enabled: !_busy,
+                      leading: const Icon(Icons.description_outlined),
+                      title: const Text('Modèles'),
+                      subtitle: const Text('Le texte d\'une nouvelle entrée'),
+                      onTap: () => _open(TemplatesScreen(root: widget.root)),
+                    ),
                   ],
                 ),
               ),

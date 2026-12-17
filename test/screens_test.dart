@@ -2769,4 +2769,227 @@ void main() {
       await stop(tester);
     });
   });
+
+  group('réglages des suivis et modèles', () {
+    JournalSettings journal() => JournalSettings(root);
+    Future<void> open(WidgetTester tester, String tile) async {
+      await settings(tester);
+      await tap(tester, find.text(tile));
+    }
+
+    Future<void> escape(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> addTracker(WidgetTester tester, String name) async {
+      await tap(tester, find.byTooltip('Ajouter un suivi'));
+      await tester.enterText(find.byKey(const Key('suivi-nom')), name);
+      await tap(tester, find.text('Ajouter'));
+    }
+
+    testWidgets('créer un suivi : écrit et proposé dans une entrée', (
+      tester,
+    ) async {
+      await open(tester, 'Suivis');
+      expect(find.text('Aucun suivi.'), findsOneWidget);
+      await tap(tester, find.byTooltip('Ajouter un suivi'));
+      await tester.enterText(find.byKey(const Key('suivi-nom')), ' Sport ');
+      await tester.enterText(find.byKey(const Key('suivi-unite')), 'min');
+      await tap(tester, find.text('Ajouter'));
+      final sport = journal().read().trackers.single;
+      expect(
+        (sport.name, sport.type, sport.unit),
+        ('Sport', TrackerType.number, 'min'),
+      );
+      expect(find.text('Sport'), findsOneWidget);
+
+      // Vide ou déjà pris : refusé, la fenêtre reste ouverte.
+      await addTracker(tester, '  ');
+      expect(find.text('Donnez un nom au suivi.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('suivi-nom')), 'sPORT');
+      await tap(tester, find.text('Ajouter'));
+      expect(find.text('Ce suivi existe déjà.'), findsOneWidget);
+      await tap(tester, find.text('Texte'));
+      expect(find.byKey(const Key('suivi-unite')), findsNothing);
+      await tester.enterText(find.byKey(const Key('suivi-nom')), 'Repas');
+      await tap(tester, find.text('Ajouter'));
+      expect(
+        [for (final t in journal().read().trackers) (t.name, t.type, t.unit)],
+        [
+          ('Sport', TrackerType.number, 'min'),
+          ('Repas', TrackerType.text, null),
+        ],
+      );
+
+      await escape(tester);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await escape(tester);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      expect(find.byKey(const Key('suivi-Sport')), findsOneWidget);
+      expect(find.byKey(const Key('suivi-Repas')), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('supprimer un suivi : confirmé, entrées inchangées', (
+      tester,
+    ) async {
+      write(
+        '.mydiary/journal.yaml',
+        'suivis:\n  - {nom: Sport, type: nombre, unite: min}\n'
+            '  - {nom: Repas, type: texte}\n',
+      );
+      const text = '---\nsuivis: {"Sport": 45}\n---\nCourse\n';
+      write('2026/12/a.md', text);
+      await open(tester, 'Suivis');
+      expect(find.text('Nombre, en min'), findsOneWidget);
+      await tap(tester, find.byTooltip('Supprimer « Sport »'));
+      await tap(tester, find.text('Annuler'));
+      expect(journal().read().trackers, hasLength(2));
+      await tap(tester, find.byTooltip('Supprimer « Sport »'));
+      await tap(tester, find.text('Supprimer'));
+      expect(find.text('Sport'), findsNothing);
+      expect([for (final t in journal().read().trackers) t.name], ['Repas']);
+      expect(File(p.join(root.path, '2026/12/a.md')).readAsStringSync(), text);
+      await stop(tester);
+    });
+
+    testWidgets('journal.yaml illisible : message, aucun ajout', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', 'suivis: [');
+      await open(tester, 'Suivis');
+      expect(find.textContaining('illisible'), findsOneWidget);
+      expect(find.byTooltip('Ajouter un suivi'), findsNothing);
+      await escape(tester);
+      await tap(tester, find.text('Modèles'));
+      expect(find.textContaining('illisible'), findsOneWidget);
+      await tester.tap(find.text('Modèle par défaut'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(
+        File(p.join(root.path, '.mydiary/journal.yaml')).readAsStringSync(),
+        'suivis: [',
+      );
+      await stop(tester);
+    });
+
+    testWidgets('modèles : créer, modifier, supprimer, choisir le défaut', (
+      tester,
+    ) async {
+      await open(tester, 'Modèles');
+      double top(String name) => tester.getTopLeft(find.text(name)).dy;
+
+      await tap(tester, find.byTooltip('Nouveau modèle'));
+      final name = find.byKey(const Key('modele-nom'));
+      final body = find.byKey(const Key('modele-texte'));
+      await tester.enterText(body, 'Mon début');
+      for (final (bad, error) in [
+        ('.cache', 'Le nom ne peut pas commencer par un point.'),
+        ('le SOIR', 'Ce modèle existe déjà'),
+      ]) {
+        await tester.enterText(name, bad);
+        await tap(tester, find.byTooltip('Enregistrer'));
+        expect(find.text(error), findsOneWidget, reason: bad);
+        expect(find.text('Mon début'), findsOneWidget);
+      }
+      await tester.enterText(name, 'Avant');
+      await tap(tester, find.byTooltip('Enregistrer'));
+      expect(journal().templates()['Avant'], 'Mon début');
+      // Les fournis d'abord, dans l'ordre de la spec.
+      final order = [...builtInTemplates.keys, 'Avant'];
+      for (var i = 1; i < order.length; i++) {
+        expect(top(order[i - 1]) < top(order[i]), isTrue, reason: order[i]);
+      }
+
+      await tap(tester, find.text('Idées'));
+      expect(find.byKey(const Key('modele-nom')), findsNothing);
+      await tester.enterText(body, 'Nouvelles idées');
+      await tap(tester, find.byTooltip('Enregistrer'));
+      expect(journal().templates()['Idées'], 'Nouvelles idées');
+
+      await tap(tester, find.byTooltip('Supprimer « La semaine »'));
+      await tap(tester, find.text('Annuler'));
+      expect(journal().templates(), contains('La semaine'));
+      await tap(tester, find.byTooltip('Supprimer « La semaine »'));
+      await tap(tester, find.text('Supprimer'));
+      expect(journal().templates(), isNot(contains('La semaine')));
+      expect(find.text('La semaine'), findsNothing);
+      expect(
+        Directory(p.join(root.path, '.corbeille'))
+            .listSync(recursive: true)
+            .any((f) => p.basename(f.path).startsWith('La semaine')),
+        isTrue,
+      );
+
+      await tap(tester, find.text('Modèle par défaut'));
+      await tap(tester, find.text('Avant').last);
+      expect(journal().read().defaultTemplate, 'Avant');
+      await tap(tester, find.text('Modèle par défaut'));
+      await tap(tester, find.text('Aucun').last);
+      expect(journal().read().defaultTemplate, isNull);
+
+      await escape(tester);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await escape(tester);
+      // Même ordre dans l'éditeur.
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tap(tester, find.byTooltip('Modèle'));
+      final menu = [
+        'Le soir',
+        'Trois bonnes choses',
+        'Idées',
+        'Avant',
+        'Aucun',
+      ];
+      for (var i = 1; i < menu.length; i++) {
+        expect(top(menu[i - 1]) < top(menu[i]), isTrue, reason: menu[i]);
+      }
+      await stop(tester);
+    });
+
+    testWidgets(
+      'modèle changé ailleurs : message, texte gardé, rien d\'écrasé',
+      (tester) async {
+        await open(tester, 'Modèles');
+        await tap(tester, find.text('Le soir'));
+        final body = find.byKey(const Key('modele-texte'));
+        await tester.enterText(body, 'Ma version');
+        write('.mydiary/modeles/Le soir.md', 'Autre version');
+        await tap(tester, find.byTooltip('Enregistrer'));
+        expect(find.textContaining('a changé'), findsOneWidget);
+        expect(find.text('Ma version'), findsOneWidget);
+        expect(journal().templates()['Le soir'], 'Autre version');
+
+        // Quitter avec un texte non enregistré : demandé, Continuer le garde.
+        await escape(tester);
+        await tap(tester, find.text('Continuer'));
+        expect(find.text('Ma version'), findsOneWidget);
+        await tap(tester, find.byTooltip('Retour'));
+        await tap(tester, find.text('Abandonner'));
+        expect(find.text('Ma version'), findsNothing);
+        expect(find.text('Modèle par défaut'), findsOneWidget);
+
+        // Sans modification, Échap revient directement.
+        await tap(tester, find.text('Le soir'));
+        await escape(tester);
+        expect(find.text('Modèle par défaut'), findsOneWidget);
+        await stop(tester);
+      },
+    );
+
+    testWidgets('les boutons ont des info-bulles', (tester) async {
+      await open(tester, 'Modèles');
+      for (final button in tester.widgetList<IconButton>(
+        find.byType(IconButton),
+      )) {
+        expect(button.tooltip, isNotNull);
+      }
+      await escape(tester);
+      await tap(tester, find.text('Suivis'));
+      expect(find.byTooltip('Ajouter un suivi'), findsOneWidget);
+      expect(find.byTooltip('Retour'), findsOneWidget);
+      await stop(tester);
+    });
+  });
 }
