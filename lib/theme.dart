@@ -39,6 +39,11 @@ ThemeData carnetTheme(Brightness brightness) {
       shape: const StadiumBorder(),
     ),
     dividerTheme: DividerThemeData(color: line),
+    // Le retour prédictif fermerait la page sans passer par `didPopRoute`,
+    // donc sous le verrou.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
+    ),
   );
 }
 

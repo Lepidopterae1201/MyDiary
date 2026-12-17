@@ -6,12 +6,27 @@ import 'package:material_ui/material_ui.dart';
 import '../lock.dart';
 import 'setup_screen.dart';
 
+/// Retient le bouton retour tant que le verrou couvre l'appli. À inscrire
+/// avant `MaterialApp`, sinon le `Navigator` est servi le premier.
+class LockBack with WidgetsBindingObserver {
+  bool Function()? locked;
+
+  @override
+  Future<bool> didPopRoute() async => locked?.call() ?? true;
+}
+
 /// Pose le verrou au-dessus de [child], le `Navigator` : il reste monté, hors
 /// écran et sans focus, et une saisie en cours est conservée.
 class LockGate extends StatefulWidget {
-  const LockGate({super.key, required this.device, required this.child});
+  const LockGate({
+    super.key,
+    required this.device,
+    required this.back,
+    required this.child,
+  });
 
   final Device device;
+  final LockBack back;
   final Widget child;
 
   @override
@@ -51,6 +66,7 @@ class _LockGateState extends State<LockGate> {
   @override
   void initState() {
     super.initState();
+    widget.back.locked = () => _locked != false;
     _start();
     _lifecycle = AppLifecycleListener(onStateChange: _changed);
     HardwareKeyboard.instance.addHandler(_key);
@@ -71,10 +87,15 @@ class _LockGateState extends State<LockGate> {
     bool on;
     try {
       on = await _device.lockEnabled();
-      await _device.setSecureScreen(on);
     } catch (_) {
       // État inconnu : verrouillé plutôt qu'ouvert.
       on = true;
+    }
+    try {
+      await _device.setSecureScreen(on);
+    } catch (e) {
+      // Ne dit rien du verrou : ne change pas la décision.
+      debugPrint('Écran sécurisé indisponible : $e');
     }
     _enabled = on;
     if (mounted) {
@@ -86,9 +107,21 @@ class _LockGateState extends State<LockGate> {
   }
 
   Future<void> _lockIfEnabled() async {
-    if (_locked == false && (_enabled = await _device.lockEnabled())) {
-      _lockNow();
+    if (_locked != false) return;
+    bool on;
+    try {
+      on = _enabled = await _device.lockEnabled();
+    } catch (_) {
+      on = true;
     }
+    if (on) _lockNow();
+  }
+
+  /// Les images sont suspendues en arrière-plan : en forcer une pour poser ou
+  /// retirer le masque.
+  void _redraw() {
+    setState(() {});
+    WidgetsBinding.instance.scheduleForcedFrame();
   }
 
   void _lockNow() {
@@ -138,13 +171,15 @@ class _LockGateState extends State<LockGate> {
       // Décidé maintenant, relu en arrière-plan : au retour, verrouiller sans
       // attendre une image.
       _awayLocks = _enabled || _locked != false;
-      _device.lockEnabled().then(
-        (on) => _awayLocks = _enabled = on,
-        onError: (_) {},
-      );
+      _redraw();
+      _device.lockEnabled().then((on) {
+        _awayLocks = _enabled = on;
+        if (mounted && _away != null) _redraw();
+      }, onError: (_) {});
     } else if (state == AppLifecycleState.resumed) {
       final away = _away;
       _away = null;
+      setState(() {});
       if (away == null || !_awayLocks || !away.expired) return;
       // Le code du téléphone, demandé par l'appli, a causé ce départ.
       final auth = _device.authenticatedAt;
@@ -175,6 +210,12 @@ class _LockGateState extends State<LockGate> {
             LockScreen(device: _device, onUnlock: _unlocked)
           else if (locked == null)
             ColoredBox(color: Theme.of(context).colorScheme.surface),
+          // Au retour, rien du journal avant d'avoir décidé.
+          if (_away != null && _awayLocks)
+            ColoredBox(
+              key: const Key('cache'),
+              color: Theme.of(context).colorScheme.surface,
+            ),
         ],
       ),
     );

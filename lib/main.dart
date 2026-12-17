@@ -54,6 +54,20 @@ class MyDiaryApp extends StatefulWidget {
 class _MyDiaryAppState extends State<MyDiaryApp> {
   late String? _folder = widget.folder;
   final _navigator = GlobalKey<NavigatorState>();
+  final _back = LockBack();
+
+  @override
+  void initState() {
+    super.initState();
+    // Avant le `MaterialApp` construit ensuite : servi en premier.
+    WidgetsBinding.instance.addObserver(_back);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(_back);
+    super.dispose();
+  }
 
   /// Fait de [path] le dossier du journal et revient à la liste. Renvoie un
   /// message si c'est refusé.
@@ -100,7 +114,7 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
       darkTheme: carnetTheme(Brightness.dark),
       // Au-dessus du Navigator : dialogues et pages restent dessous.
       builder: (context, child) =>
-          LockGate(device: widget.device, child: child!),
+          LockGate(device: widget.device, back: _back, child: child!),
       home: folder == null
           ? SetupScreen(onChoose: _choose)
           : ListScreen(

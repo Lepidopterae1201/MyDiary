@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -74,8 +75,19 @@ class FakeDevice extends Device {
   bool get systemAuth => system;
   @override
   DateTime now() => clock;
+
+  /// Retarde ou fait échouer la lecture de l'état du verrou.
+  Completer<void>? lockGate;
+  bool lockThrows = false;
+  bool secureThrows = false;
+
   @override
-  Future<bool> lockEnabled() async => system ? lock : code != null;
+  Future<bool> lockEnabled() async {
+    await lockGate?.future;
+    if (lockThrows) throw const FileSystemException('illisible');
+    return system ? lock : code != null;
+  }
+
   @override
   Future<void> setLockEnabled(bool on) async {
     if (system) {
@@ -95,7 +107,11 @@ class FakeDevice extends Device {
   }
 
   @override
-  Future<void> setSecureScreen(bool on) async => secure = on;
+  Future<void> setSecureScreen(bool on) async {
+    if (secureThrows) throw PlatformException(code: 'secure');
+    secure = on;
+  }
+
   @override
   Future<void> setCode(String value) async => code = value;
   @override
@@ -1331,6 +1347,156 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
   }
+
+  Future<void> lockedEditor(WidgetTester tester) async {
+    device.code = '1234';
+    await start(tester, folder: root.path);
+    await unlock(tester, '1234');
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await ctrlL(tester);
+  }
+
+  testWidgets('bouton retour sans effet sous le verrou', (tester) async {
+    await lockedEditor(tester);
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await settle(tester);
+    await unlock(tester, '1234');
+    expect(find.byType(EditScreen), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('geste retour sans effet sous le verrou', (tester) async {
+    await lockedEditor(tester);
+    Future<void> send(String method, [Object? args]) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.backGesture.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall(method, args),
+          ),
+          (_) {},
+        );
+    await send('startBackGesture', <String, Object>{
+      'touchOffset': <double>[5, 300],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await send('commitBackGesture');
+    await settle(tester);
+    await unlock(tester, '1234');
+    expect(find.byType(EditScreen), findsOneWidget);
+    await stop(tester);
+  });
+
+  final cover = find.byKey(const Key('cache'));
+
+  Future<void> states(WidgetTester tester, List<AppLifecycleState> list) async {
+    list.forEach(tester.binding.handleAppLifecycleStateChanged);
+  }
+
+  const leave = [AppLifecycleState.inactive, AppLifecycleState.hidden];
+  const back = [AppLifecycleState.inactive, AppLifecycleState.resumed];
+
+  testWidgets('Android : écran masqué dès le départ en arrière-plan', (
+    tester,
+  ) async {
+    device
+      ..system = true
+      ..lock = true;
+    await start(tester, folder: root.path);
+    await states(tester, leave);
+    // Les images sont suspendues : il faut en avoir forcé une.
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pump();
+    expect(cover, findsOneWidget);
+    // Retour rapide (sélecteur de fichiers, invite système) : rien de bloqué.
+    device.clock = device.clock.add(const Duration(seconds: 30));
+    await states(tester, back);
+    await tester.pumpAndSettle();
+    expect(cover, findsNothing);
+    expect(lockTitle, findsNothing);
+
+    device.authOk = false;
+    await states(tester, leave);
+    device.clock = device.clock.add(const Duration(minutes: 2));
+    await states(tester, back);
+    await tester.pumpAndSettle();
+    expect(cover, findsNothing);
+    expect(lockTitle, findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('Android, verrou désactivé : pas de masque', (tester) async {
+    device.system = true;
+    await start(tester, folder: root.path);
+    await states(tester, leave);
+    await tester.pump();
+    expect(cover, findsNothing);
+    await states(tester, back);
+    await stop(tester);
+  });
+
+  testWidgets('Android : verrou activé depuis peu, masqué aussi', (
+    tester,
+  ) async {
+    device.system = true;
+    await start(tester, folder: root.path);
+    device.lock = true;
+    await states(tester, leave);
+    await tester.idle();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pump();
+    expect(cover, findsOneWidget);
+    await states(tester, back);
+    await stop(tester);
+  });
+
+  testWidgets('réglages pas encore lus : le code existant reste exigé', (
+    tester,
+  ) async {
+    device.code = '1234';
+    await start(tester, folder: root.path);
+    await unlock(tester, '1234');
+    final gate = device.lockGate = Completer<void>();
+    await tap(tester, find.byTooltip('Réglages'));
+    await tester.tap(
+      find.widgetWithText(SwitchListTile, 'Verrouiller l\'appli'),
+    );
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Nouveau code'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Code actuel'), findsOneWidget);
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+    expect(device.code, '1234');
+    await stop(tester);
+  });
+
+  testWidgets('état illisible : Ctrl+L et l\'inactivité verrouillent', (
+    tester,
+  ) async {
+    device.code = '1234';
+    await start(tester, folder: root.path);
+    await unlock(tester, '1234');
+    device.lockThrows = true;
+    await ctrlL(tester);
+    expect(lockTitle, findsOneWidget);
+    await unlock(tester, '1234');
+    device.clock = device.clock.add(const Duration(minutes: 5));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(lockTitle, findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('écran sécurisé en échec, verrou désactivé : ouvert', (
+    tester,
+  ) async {
+    device.secureThrows = true;
+    await start(tester, folder: root.path);
+    expect(lockTitle, findsNothing);
+    await stop(tester);
+  });
 
   testWidgets('désactivé par défaut', (tester) async {
     write('2026/12/a.md', entry);

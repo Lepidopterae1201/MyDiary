@@ -159,9 +159,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Sur PC, les codes sont demandés avant [_run] : pendant la saisie, rien
   /// n'est en cours.
   Future<void> _toggleLock() async {
-    if (_busy) return;
     final device = widget.device;
-    final on = !_lock;
+    // L'interrupteur peut précéder la lecture des réglages : un code existant
+    // ne doit pas être remplacé sans l'ancien.
+    bool? enabled;
+    await _run(() async {
+      enabled = await device.lockEnabled();
+      return null;
+    });
+    if (enabled == null || !mounted) return;
+    final on = !enabled!;
     String? code;
     if (!device.systemAuth) {
       code = on
