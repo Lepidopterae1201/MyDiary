@@ -53,7 +53,13 @@ l'utilisera. Si elle a expiré, relancer le flux (*Run workflow*).
    tous les fichiers ensemble ; ne pas lancer l'appli depuis l'archive.
 2. Lancer `my_diary.exe`. L'appli n'est pas signée : si SmartScreen la bloque,
    cliquer sur « Informations complémentaires », puis « Exécuter quand même ».
-3. Choisir le dossier du journal, hors du dossier de l'appli.
+3. Choisir le dossier du journal, hors du dossier de l'appli, par exemple
+   `C:\Users\<nom>\MyDiary`.
+
+**Pas dans OneDrive**, ni le journal ni le dossier des sauvegardes. Windows 11
+y redirige souvent Documents, Bureau et Images : le journal serait alors envoyé
+en clair en ligne, synchronisé par deux outils à la fois, et MyDiary ne
+reconnaît pas les copies de conflit de OneDrive.
 
 **Code oublié** : quitter l'appli et supprimer
 `%APPDATA%\dev.lepidopterae\my_diary\verrou.json`.
@@ -77,6 +83,7 @@ règle de pare-feu (droits administrateur). L'interface s'ouvre par le raccourci
 **Avant d'associer** (étape 5) : « Actions », « Configuration », onglet
 « Connexions » : décocher « Découverte globale », « Relayage possible » et
 « Activer la translation d'adresses (NAT) » ; laisser « Découverte locale ».
+Régler aussi le téléphone (étape 5) avant de les associer.
 
 **Corbeille** (étape 4) : dans la fenêtre du partage, onglet « Préservation des
 fichiers », choisir « Style poubelle ».
@@ -114,7 +121,8 @@ L'activer, le désactiver ou changer le code demande de s'identifier.
 L'écran de verrouillage recouvre l'appli sans la fermer : un texte en cours est
 conservé, et fermer la fenêtre enregistre le brouillon.
 
-**Code oublié (PC)** : quitter l'appli et supprimer le fichier du code,
+**Code oublié (PC)** : quitter l'appli et supprimer le fichier du code. Sous
+Windows, voir le chemin dans la section [Windows](#windows). Sous Linux :
 
 ```sh
 rm ~/.local/share/dev.lepidopterae.my_diary/verrou.json
@@ -194,11 +202,15 @@ ajouter soi-même la ligne `(?d)*.tmp`.
 
 ### 4. Activer la corbeille de Syncthing
 
-Sur **les deux** appareils, dès l'ajout du dossier : dans ses réglages, « Gestion des
-versions » (*File Versioning*), choisir « Corbeille » (*Trash Can*). Un fichier
-supprimé ou remplacé par l'autre appareil est alors gardé dans `.stversions/`.
-Sans cela, une suppression ou un déplacement accidentel du dossier se propage
-sans retour possible. Ce n'est pas une sauvegarde : continuer à en faire.
+Sur **les deux** appareils, dès l'ajout du dossier, dans ses réglages :
+
+- **PC** : onglet « Préservation des fichiers » (*File Versioning*), choisir
+  « Style poubelle » (*Trash Can File Versioning*).
+- **Téléphone** : « Gestion des versions », choisir « Corbeille ».
+
+Un fichier supprimé ou remplacé par l'autre appareil est alors gardé dans
+`.stversions/`. Sans cela, une suppression ou un déplacement accidentel du
+dossier se propage sans retour possible. Ce n'est pas une sauvegarde : continuer à en faire.
 La sauvegarde de MyDiary n'inclut pas `.stversions/`.
 
 ### 5. Rester sur le réseau de la maison
@@ -206,7 +218,8 @@ La sauvegarde de MyDiary n'inclut pas `.stversions/`.
 Sur le PC, la configuration ci-dessus désactive la découverte globale, les
 relais et la traversée NAT. Sur le téléphone, dans les paramètres de
 Syncthing-Fork, « Options Syncthing » : désactiver « Recherche globale »,
-« Activer le relayage » et la traversée NAT ; laisser « Recherche locale ».
+« Activer le relayage » et « Activer transfert d'adresses (NAT) » ; laisser
+« Recherche locale ».
 
 Modifier ensuite la même entrée des deux côtés avant la synchronisation donne
 un conflit : la liste de MyDiary affiche un bandeau pour choisir.
