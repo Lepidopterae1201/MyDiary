@@ -99,6 +99,13 @@ choisir le modèle par défaut (ou aucun).
 unité facultative, par exemple « min ») ou un texte. Supprimer un suivi ne
 change pas les entrées : les valeurs déjà saisies restent.
 
+## Statistiques
+
+Le bouton « Statistiques » de la liste montre, pour chaque suivi de type
+nombre, le total du mois (ou des 3 ou 12 derniers mois), celui de la période
+précédente, et la régularité : le nombre de jours par semaine où une valeur
+supérieure à zéro a été notée. Les suivis texte n'y figurent pas.
+
 Ces réglages sont dans le dossier caché `.mydiary/` du journal
 (`journal.yaml`, et un fichier par modèle dans `modeles/`) : ils sont
 synchronisés et sauvegardés avec les entrées. Un modèle supprimé va dans
