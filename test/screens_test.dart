@@ -3162,6 +3162,7 @@ void main() {
       await stop(tester);
     });
 
+    // Pas de chmod sous Windows.
     testWidgets('dossier des suivis illisible : message', (tester) async {
       write('.mydiary/journal.yaml', config);
       // Sans droit de lecture, la liste du dossier lève FileSystemException.
@@ -3172,6 +3173,6 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.textContaining('illisible'), findsOneWidget);
       await stop(tester);
-    });
+    }, skip: Platform.isWindows);
   });
 }
