@@ -63,7 +63,7 @@
     `JournalConfig read();` (`FormatException` si le fichier principal est illisible)
     `void update(JournalConfig Function(JournalConfig) change);`
     `Map<String, String> templates();` (nom → texte)
-    `void saveTemplate(String name, String text, {required bool create});`
+    `void saveTemplate(String name, String text, {String? original});` (`original` nul : création ; sinon le texte lu à l'ouverture, et `TemplateChanged` si le fichier diffère)
     `void deleteTemplate(String name); }`
   - `String? templateNameError(String name)` ; `const Map<String, String> builtInTemplates` (quatre entrées, textes copiés de la spec, « Modèles fournis »).
 
@@ -84,7 +84,7 @@ Clé `modele` absente : « Le soir ». Chaîne vide : aucun (`defaultTemplate ==
   - `journal.sync-conflict-20261217-101500-ABC2DEF.yaml` à côté : `read()` réunit les suivis par nom (le principal l'emporte), défaut du principal ; après `update`, la copie est dans `.corbeille/.mydiary/`.
   - Principal illisible : `read` et `update` lèvent `FormatException`, octets inchangés. Copie en conflit illisible : ignorée et laissée en place.
   - Première modification d'un modèle : les quatre fichiers existent. `deleteTemplate` : fichier dans `.corbeille/.mydiary/modeles/`. Les quatre supprimés : `templates()` vide.
-  - `saveTemplate(create: true)` sur un nom existant, même à la casse près : `FileSystemException`, contenu intact.
+  - `saveTemplate` sans `original` sur un nom existant, même à la casse près : `FileSystemException`, contenu intact.
   - `templateNameError` non nul pour `''`, `'a/b'`, `r'a\b'`, `'10:30'`, `'nul'`, `'.x'`, `'x.'` ; nul pour `'Le soir'`.
   - Racine absente : `update` et `saveTemplate` lèvent, rien n'est créé.
   - `createBackup` contient `.mydiary/journal.yaml` et un modèle.
@@ -155,6 +155,7 @@ Une entrée est « intacte » si elle est neuve, que `template != null`, que le 
   - Créer, modifier, supprimer un modèle (après confirmation) ; choisir le défaut, « Aucun » compris ; nom invalide : message de `templateNameError`.
   - `journal.yaml` illisible : message, aucune action d'ajout.
   - Échap revient aux réglages ; les boutons ont des info-bulles.
+  - Modèle modifié ailleurs pendant la saisie (`TemplateChanged`) : message, le texte tapé reste à l'écran, rien n'est écrasé. Les quatre modèles fournis s'affichent dans l'ordre de la spec.
 - [ ] **Step 2:** `flutter test test/screens_test.dart` : échec.
 - [ ] **Step 3:** Implémenter en reprenant la structure de `settings_screen.dart` (`contentWidth`, Échap, `FocusScope`). Pas de renommage.
 - [ ] **Step 4:** README : modèles, suivis, dossier `.mydiary/`.
