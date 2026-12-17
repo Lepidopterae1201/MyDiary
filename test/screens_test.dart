@@ -579,6 +579,127 @@ void main() {
     await stop(tester);
   });
 
+  final dateButton = find.byTooltip('Modifier la date');
+
+  Future<void> pickDay(WidgetTester tester, int day) async {
+    await tap(
+      tester,
+      find.descendant(
+        of: find.byType(CalendarDatePicker),
+        matching: find.text('$day'),
+      ),
+    );
+    await tap(tester, find.text('OK'));
+  }
+
+  testWidgets(
+    'nouvelle entrée à une date passée : dossier et nom à cette date',
+    (tester) async {
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tester.enterText(bodyField, 'Hier');
+      final now = DateTime.now();
+      final past = DateTime(now.year, now.month - 1, 15);
+      await tap(tester, dateButton);
+      await tap(tester, find.byTooltip('Mois précédent'));
+      await pickDay(tester, 15);
+      await tap(tester, find.byTooltip('Enregistrer'));
+
+      final day = isoWithOffset(past).substring(0, 10);
+      final file = entries().single;
+      final month = day.substring(5, 7);
+      expect(
+        p.relative(file.path, from: root.path),
+        matches(RegExp('^${past.year}/$month/$day-\\d{6}\\.md\$')),
+      );
+      final date = parseEntry(file.readAsStringSync()).date;
+      // L'heure du nom est celle de l'en-tête.
+      expect(date, startsWith('${day}T'));
+      expect(
+        p.basename(file.path),
+        '$day-${date.substring(11, 19).replaceAll(':', '')}.md',
+      );
+      await stop(tester);
+    },
+  );
+
+  testWidgets('date d\'une entrée existante modifiée : même fichier, liste '
+      'retriée', (tester) async {
+    write('2024/03/a.md', '---\ndate: 2024-03-10T21:30:45+05:00\n---\nUn\n');
+    write('2024/03/b.md', '---\ndate: 2024-03-05T08:00:00+01:00\n---\nDeux\n');
+    await start(tester, folder: root.path);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Un'), lessThan(top('Deux')));
+
+    await tap(tester, find.text('Un'));
+    await tap(tester, find.byTooltip('Modifier'));
+    await tap(tester, dateButton);
+    await pickDay(tester, 3);
+    await tap(tester, find.byTooltip('Enregistrer'));
+    await tap(tester, find.byTooltip('Retour'));
+
+    expect(entries(), hasLength(2));
+    expect(
+      parseEntry(File(p.join(root.path, '2024/03/a.md')).readAsStringSync())
+          .date,
+      '2024-03-03T21:30:45+05:00',
+    );
+    expect(top('Deux'), lessThan(top('Un')));
+    await stop(tester);
+  });
+
+  testWidgets('annuler le calendrier ne change rien', (tester) async {
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    // Au clavier.
+    Focus.of(
+      tester.element(
+        find.descendant(of: dateButton, matching: find.byType(Column)),
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+
+    final picker = tester.widget<CalendarDatePicker>(
+      find.byType(CalendarDatePicker),
+    );
+    final now = DateTime.now();
+    expect(picker.firstDate, DateTime(1900));
+    expect(picker.lastDate, DateTime(now.year, now.month, now.day));
+    await tap(tester, find.text('Annuler'));
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+
+    expect(find.byType(EditScreen), findsOneWidget);
+    expect(draftFile().existsSync(), isFalse);
+    await stop(tester);
+  });
+
+  testWidgets('brouillon repris avec sa date', (tester) async {
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'En cours');
+    await tap(tester, dateButton);
+    await tap(tester, find.byTooltip('Mois précédent'));
+    await pickDay(tester, 15);
+    await tap(tester, find.byTooltip('Retour'));
+
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tap(tester, find.text('Reprendre'));
+    await tap(tester, find.byTooltip('Enregistrer'));
+
+    final now = DateTime.now();
+    final day = isoWithOffset(DateTime(now.year, now.month - 1, 15))
+        .substring(0, 10);
+    expect(p.basename(entries().single.path), startsWith(day));
+    expect(
+      parseEntry(entries().single.readAsStringSync()).date,
+      startsWith(day),
+    );
+    await stop(tester);
+  });
+
   testWidgets('modifier garde la date', (tester) async {
     write(
       '2026/12/a.md',
@@ -1125,7 +1246,7 @@ void main() {
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('Retour'));
     await tester.pump();
     expect(find.byType(SettingsScreen), findsOneWidget);
 
@@ -1364,7 +1485,7 @@ void main() {
     button.onPressed!();
     button.onPressed!();
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('Retour'));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsNothing);
     await stop(tester);

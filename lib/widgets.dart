@@ -87,12 +87,15 @@ const _days = [
 
 /// La date en grand. L'heure est celle écrite : le décalage est ignoré.
 class DateHeader extends StatelessWidget {
-  const DateHeader(this.iso, {super.key, this.fallback = ''});
+  const DateHeader(this.iso, {super.key, this.fallback = '', this.onTap});
 
   final String iso;
 
   /// Affiché si [iso] n'est pas une date.
   final String fallback;
+
+  /// Rend la date modifiable.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -101,7 +104,7 @@ class DateHeader extends StatelessWidget {
         .firstMatch(iso);
     final d = m == null ? null : DateTime.tryParse(m[1]!);
     final year = d == null || d.year == DateTime.now().year ? '' : ' ${d.year}';
-    return Column(
+    final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (d != null)
@@ -124,6 +127,11 @@ class DateHeader extends StatelessWidget {
           ),
         ),
       ],
+    );
+    if (onTap == null) return header;
+    return Tooltip(
+      message: 'Modifier la date',
+      child: InkWell(onTap: onTap, child: header),
     );
   }
 }

@@ -114,6 +114,9 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
     final folder = _folder;
     return MaterialApp(
       title: 'MyDiary',
+      locale: const Locale('fr'),
+      supportedLocales: const [Locale('fr')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       navigatorKey: _navigator,
       theme: carnetTheme(Brightness.light),
       darkTheme: carnetTheme(Brightness.dark),

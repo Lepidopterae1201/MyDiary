@@ -246,6 +246,37 @@ class _EditScreenState extends State<EditScreen> {
     }
   }
 
+  /// Change le jour : l'heure et le décalage écrits sont conservés.
+  Future<void> _pickDate() async {
+    if (_busy) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final first = DateTime(1900);
+    var current =
+        DateTime.tryParse(_entry.date.split(RegExp('[T ]')).first) ?? today;
+    if (current.isBefore(first)) current = first;
+    if (current.isAfter(today)) current = today;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: first,
+      lastDate: today,
+    );
+    if (picked == null || !mounted || _busy) return;
+    final day = picked.toIso8601String().substring(0, 10);
+    final date = _entry.date.isEmpty
+        ? day
+        : _entry.date.replaceFirst(RegExp(r'^[+-]?\d{4,6}-?\d\d-?\d\d'), day);
+    if (date == _entry.date) return;
+    _entry.date = date;
+    _changed();
+  }
+
+  /// La date et l'heure écrites, sans le décalage : elles rangent et nomment
+  /// une nouvelle entrée.
+  DateTime? get _wallClock =>
+      DateTime.tryParse(_entry.date.padRight(19).substring(0, 19).trim());
+
   Future<void> _save() async {
     if (_busy || _picking) return;
     setState(() => _busy = true);
@@ -262,7 +293,8 @@ class _EditScreenState extends State<EditScreen> {
       try {
         result = await widget.store.save(
           entry: _entry,
-          now: DateTime.now(),
+          // Une copie de conflit reste nommée à l'instant présent.
+          now: (_draft.path == null ? _wallClock : null) ?? DateTime.now(),
           path: _draft.path,
           original: _draft.original,
           attachments: [for (final a in _draft.attachments) File(a)],
@@ -484,7 +516,11 @@ class _EditScreenState extends State<EditScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: 20,
                         children: [
-                          DateHeader(_entry.date, fallback: 'Entrée'),
+                          DateHeader(
+                            _entry.date,
+                            fallback: 'Entrée',
+                            onTap: _pickDate,
+                          ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
