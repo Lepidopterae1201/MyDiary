@@ -253,7 +253,7 @@ class _Discard implements Sink<List<int>> {
 
 /// Lecteur (`C:`), flux NTFS, nom de périphérique, point ou espace final :
 /// Windows écrirait ailleurs ou nulle part.
-final _windowsBad = RegExp(
+final windowsBad = RegExp(
   r'[<>:"|?*\x00-\x1f]|[. ]$'
   r'|^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\..*)?$',
   caseSensitive: false,
@@ -261,7 +261,7 @@ final _windowsBad = RegExp(
 
 bool _badPart(String part) =>
     ['', '.', '..'].contains(part) ||
-    Platform.isWindows && _windowsBad.hasMatch(part);
+    Platform.isWindows && windowsBad.hasMatch(part);
 
 /// Décode [input] et contrôle tous les noms et tous les CRC, sans rien écrire.
 List<ArchiveFile> _check(InputStream input) {

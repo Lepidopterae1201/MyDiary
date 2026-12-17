@@ -38,7 +38,8 @@ const _images = {
 
 final _dateFolder = RegExp(r'^\d{4}(/\d{2})?$');
 
-/// Seul code qui écrit dans le journal. Les chemins sont relatifs à [root].
+/// Seul code qui écrit dans le journal, réglages compris (JournalSettings passe
+/// par [writeText] et [trash]). Les chemins sont relatifs à [root].
 class JournalStore {
   JournalStore(this.root);
 
@@ -245,6 +246,29 @@ class JournalStore {
     }
   }
 
+  /// Écrit [text] d'un bloc dans [path]. Avec [create], ne remplace jamais un
+  /// fichier existant.
+  void writeText(String path, String text, {bool create = false}) {
+    _checkRoot();
+    _makeDirs(p.dirname(path));
+    final target = _file(path);
+    if (create) target.createSync(exclusive: true);
+    File? temp;
+    try {
+      temp = _temp(target)..writeAsStringSync(text, flush: true);
+      temp.renameSync(target.path);
+    } catch (_) {
+      _discard(temp, create ? target : null);
+      rethrow;
+    }
+  }
+
+  /// Déplace le seul fichier [path] dans `.corbeille/`, sans écraser.
+  void trash(String path) {
+    _checkRoot();
+    _trash(path);
+  }
+
   /// Empêche Syncthing de transporter les fichiers temporaires. Un
   /// `.stignore` existant n'est jamais modifié.
   void createStignore() {
@@ -354,7 +378,7 @@ class JournalStore {
   File _reserveTrash(String path) => _reserve(
     _makeDirs(p.join('.corbeille', p.dirname(path))).path,
     p.basenameWithoutExtension(path),
-    '.md',
+    p.extension(path),
     folder: true,
   );
 

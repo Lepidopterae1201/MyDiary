@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:archive/archive_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_diary/backup.dart';
+import 'package:my_diary/journal_settings.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -51,6 +52,18 @@ void main() {
 
   test('nom de sauvegarde', () {
     expect(backupName(now), 'journal-2026-12-17-090503.zip');
+  });
+
+  test('la sauvegarde contient les réglages et les modèles', () async {
+    JournalSettings(journal)
+      ..update((c) => c)
+      ..saveTemplate('Mien', 'texte', create: true);
+    final zip = await createBackup(journal, destination, now);
+    final names = ZipDecoder().decodeBytes(zip.readAsBytesSync()).files;
+    expect(
+      names.map((f) => f.name),
+      containsAll(['.mydiary/journal.yaml', '.mydiary/modeles/Mien.md']),
+    );
   });
 
   test('sauvegarde puis restauration : mêmes fichiers, mêmes octets, '
