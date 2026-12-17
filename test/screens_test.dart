@@ -14,6 +14,7 @@ import 'package:my_diary/backup.dart';
 import 'package:my_diary/drafts.dart';
 import 'package:my_diary/entry.dart';
 import 'package:my_diary/journal_index.dart';
+import 'package:my_diary/journal_settings.dart';
 import 'package:my_diary/journal_store.dart';
 import 'package:my_diary/main.dart';
 import 'package:my_diary/screens/edit_screen.dart';
@@ -583,6 +584,8 @@ void main() {
   testWidgets('compteur de mots, pastilles retirables, brouillon signalé', (
     tester,
   ) async {
+    // Sans modèle : l'entrée neuve est vide.
+    write('.mydiary/journal.yaml', 'modele: ""\n');
     await start(tester, folder: root.path);
     await tap(tester, find.byTooltip('Nouvelle entrée'));
     expect(find.text('0 mot'), findsOneWidget);
@@ -2184,6 +2187,133 @@ void main() {
       expect(parseEntry(entries().single.readAsStringSync()).trackers, {
         'Dépenses': 12.5,
       });
+      await stop(tester);
+    });
+
+    testWidgets('brouillon repris : nombre sans définition toujours vérifié', (
+      tester,
+    ) async {
+      write('2026/12/a.md', '---\nsuivis: {"Pas": 7}\n---\nAvant\n');
+      await start(tester, folder: root.path);
+      await tap(tester, find.textContaining('Avant'));
+      await tap(tester, find.byTooltip('Modifier'));
+      await tester.enterText(field('Pas'), 'abc');
+      await tap(tester, find.byTooltip('Retour'));
+      await tap(tester, find.byTooltip('Modifier'));
+      await tap(tester, find.text('Reprendre'));
+      await tester.tap(find.byTooltip('Enregistrer'));
+      await until(tester, find.text('« Pas » n\'est pas un nombre.'));
+      expect(find.byType(EditScreen), findsOneWidget);
+      expect(parseEntry(entries().single.readAsStringSync()).trackers, {
+        'Pas': 7,
+      });
+      await stop(tester);
+    });
+  });
+
+  group('modèles', () {
+    final soir = builtInTemplates['Le soir']!;
+    final trois = builtInTemplates['Trois bonnes choses']!;
+    String body(WidgetTester tester) =>
+        tester.widget<TextField>(bodyField).controller!.text;
+    Future<void> choose(WidgetTester tester, String name) async {
+      await tap(tester, find.byTooltip('Modèle'));
+      await tap(tester, find.text(name).last);
+    }
+
+    testWidgets('nouvelle entrée : modèle par défaut ; existante : inchangée', (
+      tester,
+    ) async {
+      write('2026/12/a.md', entry);
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      expect(body(tester), soir);
+      expect(find.byTooltip('Modèle'), findsOneWidget);
+      await tap(tester, find.byTooltip('Retour'));
+      expect(draftFile().existsSync(), isFalse);
+
+      await tap(tester, find.text('Une belle journée.'));
+      await tap(tester, find.byTooltip('Modifier'));
+      expect(body(tester), 'Une belle journée.\n');
+      expect(find.byTooltip('Modèle'), findsNothing);
+      await stop(tester);
+    });
+
+    testWidgets('intacte : ni fichier ni brouillon', (tester) async {
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await ctrlS(tester);
+      expect(find.byType(EditScreen), findsNothing);
+      expect(entries(), isEmpty);
+      expect(draftFile().existsSync(), isFalse);
+
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tester.enterText(bodyField, '${soir}Fini.');
+      await tester.pump(const Duration(seconds: 2));
+      await waitFor(tester, draftFile().existsSync);
+      expect(draftFile().existsSync(), isTrue);
+      await tester.enterText(bodyField, soir);
+      await tester.pump(const Duration(seconds: 2));
+      await waitFor(tester, () => !draftFile().existsSync());
+      expect(draftFile().existsSync(), isFalse);
+      await tap(tester, find.byTooltip('Retour'));
+      expect(entries(), isEmpty);
+      expect(draftFile().existsSync(), isFalse);
+      await stop(tester);
+    });
+
+    testWidgets('humeur sur le modèle : enregistrée', (tester) async {
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tap(tester, find.byTooltip('Humeur 4 sur 5'));
+      await tap(tester, find.byTooltip('Enregistrer'));
+      final saved = parseEntry(entries().single.readAsStringSync());
+      expect(saved.mood, 4);
+      expect(saved.body, soir);
+      await stop(tester);
+    });
+
+    testWidgets('choisir un modèle ne touche pas un texte tapé', (
+      tester,
+    ) async {
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await choose(tester, 'Trois bonnes choses');
+      expect(body(tester), trois);
+      await choose(tester, 'Aucun');
+      expect(body(tester), '');
+      await choose(tester, 'Le soir');
+      expect(body(tester), soir);
+
+      await tester.enterText(bodyField, 'Mon texte');
+      await choose(tester, 'Trois bonnes choses');
+      expect(body(tester), 'Mon texte\n\n$trois');
+      await choose(tester, 'Aucun');
+      expect(body(tester), 'Mon texte\n\n$trois');
+      await stop(tester);
+    });
+
+    testWidgets('défaut aucun ou supprimé : entrée vide', (tester) async {
+      write('.mydiary/journal.yaml', 'modele: ""\n');
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      expect(body(tester), '');
+      await tap(tester, find.byTooltip('Retour'));
+
+      write('.mydiary/journal.yaml', 'modele: Disparu\n');
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      expect(body(tester), '');
+      await stop(tester);
+    });
+
+    testWidgets('un brouillon repris garde son texte', (tester) async {
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tester.enterText(bodyField, 'En cours');
+      await tap(tester, find.byTooltip('Retour'));
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tap(tester, find.text('Reprendre'));
+      expect(body(tester), 'En cours');
       await stop(tester);
     });
   });

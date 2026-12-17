@@ -61,9 +61,30 @@ Future<SaveResult?> openEditor(
     return null;
   }
 
+  // Sans réglages lisibles : ni suivis ni modèle, l'éditeur marche quand même.
+  var trackers = <Tracker>[];
+  String? defaultTemplate;
+  try {
+    final config = JournalSettings(store.root).read();
+    trackers = config.trackers;
+    defaultTemplate = config.defaultTemplate;
+  } catch (e) {
+    say('Liste des suivis illisible.');
+  }
+  var templates = <String, String>{};
+  try {
+    templates = JournalSettings(store.root).templates();
+  } catch (e) {
+    debugPrint('Modèles illisibles : $e');
+  }
+
   if (draft == null) {
     if (path == null) {
-      draft = Draft(Entry(date: isoWithOffset(DateTime.now())));
+      final template = templates[defaultTemplate];
+      draft = Draft(
+        Entry(date: isoWithOffset(DateTime.now()), body: template ?? ''),
+        template: template,
+      );
     } else {
       try {
         final original = await store.read(path);
@@ -86,13 +107,6 @@ Future<SaveResult?> openEditor(
   } catch (e) {
     debugPrint('Index illisible : $e');
   }
-  // Sans la liste, les valeurs de l'entrée restent affichées et gardées.
-  var trackers = <Tracker>[];
-  try {
-    trackers = JournalSettings(store.root).read().trackers;
-  } catch (e) {
-    say('Liste des suivis illisible.');
-  }
   if (!context.mounted) return null;
   final initial = draft;
   final result = await Navigator.of(context).push(
@@ -105,6 +119,7 @@ Future<SaveResult?> openEditor(
         tags: distinct(rows.expand((r) => r.tags)),
         people: distinct(rows.expand((r) => r.people)),
         trackers: trackers,
+        templates: templates,
       ),
     ),
   );
@@ -148,6 +163,7 @@ class EditScreen extends StatefulWidget {
     this.tags = const [],
     this.people = const [],
     this.trackers = const [],
+    this.templates = const {},
   });
 
   final JournalStore store;
@@ -162,6 +178,9 @@ class EditScreen extends StatefulWidget {
   /// Suivis définis dans `journal.yaml`.
   final List<Tracker> trackers;
 
+  /// Nom → texte, proposés pour une nouvelle entrée.
+  final Map<String, String> templates;
+
   @override
   State<EditScreen> createState() => _EditScreenState();
 }
@@ -173,16 +192,24 @@ class _EditScreenState extends State<EditScreen> {
   late final _body = TextEditingController(text: _entry.body);
 
   /// Les suivis définis, puis les valeurs sans définition, gardées telles
-  /// quelles.
+  /// quelles. Un nombre dans le fichier reste un nombre même si le brouillon
+  /// repris contient une saisie illisible.
   late final List<Tracker> _trackers = [
     ...widget.trackers,
     for (final MapEntry(:key, :value) in _entry.trackers.entries)
       if (!widget.trackers.any((t) => t.name == key))
         Tracker(
           name: key,
-          type: value is num ? TrackerType.number : TrackerType.text,
+          type: value is num || _before?.trackers[key] is num
+              ? TrackerType.number
+              : TrackerType.text,
         ),
   ];
+
+  /// L'entrée telle qu'à l'ouverture, ou `null` pour une nouvelle.
+  late final Entry? _before = _draft.original == null
+      ? null
+      : parseEntry(_draft.original!);
   late final _trackerFields = {
     for (final t in _trackers)
       t.name: TextEditingController(
@@ -260,10 +287,23 @@ class _EditScreenState extends State<EditScreen> {
     return _written = _write();
   }
 
+  /// Nouvelle entrée qui ne contient que le modèle, tel quel.
+  bool get _intact =>
+      _draft.path == null &&
+      _draft.template != null &&
+      _entry.body == _draft.template &&
+      _entry.mood == null &&
+      _entry.tags.isEmpty &&
+      _entry.people.isEmpty &&
+      _entry.trackers.isEmpty &&
+      _draft.attachments.isEmpty;
+
   Future<bool> _write() async {
     try {
-      await widget.drafts.write(_draft);
-      if (mounted && !_dirty) setState(() => _draftSaved = true);
+      // Intacte : rien à garder, un brouillon d'avant est effacé.
+      final intact = _intact;
+      await (intact ? widget.drafts.clear() : widget.drafts.write(_draft));
+      if (mounted && !_dirty) setState(() => _draftSaved = !intact);
       return true;
     } catch (e) {
       _dirty = true;
@@ -326,6 +366,10 @@ class _EditScreenState extends State<EditScreen> {
     setState(() => _busy = true);
     // Le brouillon d'abord, au cas où l'appli serait tuée pendant la suite.
     await _flush();
+    if (_intact) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     final missing = _draft.attachments.where((a) => !File(a).existsSync());
     final notNumber = _notNumber;
     SaveResult? result;
@@ -367,8 +411,7 @@ class _EditScreenState extends State<EditScreen> {
   /// Un suivi nombre dont la saisie n'est pas un nombre. Une valeur déjà
   /// dans le fichier, inchangée, ne bloque pas : l'auteur ne l'a pas tapée.
   String? get _notNumber {
-    final original = _draft.original;
-    final before = original == null ? null : parseEntry(original);
+    final before = _before;
     // Original devenu illisible : l'enregistrement le refusera et le dira.
     if (before != null && before.raw) return null;
     for (final t in _trackers) {
@@ -420,6 +463,25 @@ class _EditScreenState extends State<EditScreen> {
     } finally {
       _picking = false;
     }
+  }
+
+  /// [name] vide : aucun. Un texte resté tel quel est remplacé ; sinon le
+  /// modèle s'ajoute à la fin et « Aucun » ne fait rien.
+  void _useTemplate(String name) {
+    final text = widget.templates[name];
+    final body = _entry.body;
+    String next;
+    if (body == (_draft.template ?? '')) {
+      next = text ?? '';
+      _draft.template = text;
+    } else if (text == null) {
+      return;
+    } else {
+      next = '$body${body.endsWith('\n') ? '\n' : '\n\n'}$text';
+    }
+    _body.text = next;
+    _entry.body = next;
+    _changed();
   }
 
   int get _words => _entry.body
@@ -692,10 +754,29 @@ class _EditScreenState extends State<EditScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      IconButton(
-                        tooltip: 'Joindre un fichier',
-                        onPressed: _busy ? null : _attach,
-                        icon: const Icon(Icons.attach_file),
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Joindre un fichier',
+                            onPressed: _busy ? null : _attach,
+                            icon: const Icon(Icons.attach_file),
+                          ),
+                          if (_draft.path == null)
+                            PopupMenuButton<String>(
+                              tooltip: 'Modèle',
+                              enabled: !_busy,
+                              icon: const Icon(Icons.description_outlined),
+                              onSelected: _useTemplate,
+                              itemBuilder: (_) => [
+                                for (final name in widget.templates.keys)
+                                  PopupMenuItem(value: name, child: Text(name)),
+                                const PopupMenuItem(
+                                  value: '',
+                                  child: Text('Aucun'),
+                                ),
+                              ],
+                            ),
+                        ],
                       ),
                       Text(
                         '$_words ${_words > 1 ? 'mots' : 'mot'}',
