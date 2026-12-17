@@ -37,10 +37,12 @@ void main() {
           },
           raw: true,
           favorite: true,
+          trackers: {'Dépenses': 12.5, 'Repas': 'riz'},
         ),
         path: '2026/12/x.md',
         original: 'avant\n',
         attachments: ['/tmp/a b.jpg'],
+        template: '## Demain\n',
       ),
     );
 
@@ -60,6 +62,8 @@ void main() {
     expect(d.path, '2026/12/x.md');
     expect(d.original, 'avant\n');
     expect(d.attachments, ['/tmp/a b.jpg']);
+    expect(d.entry.trackers, {'Dépenses': 12.5, 'Repas': 'riz'});
+    expect(d.template, '## Demain\n');
 
     await drafts.clear();
     expect(await drafts.read(), isNull);
@@ -67,13 +71,14 @@ void main() {
     await drafts.clear();
   });
 
-  test('brouillon de l\'étape 1, sans favori : repris', () async {
+  test('ancien brouillon, sans favori, suivis ni modèle : repris', () async {
     file.writeAsStringSync(
       '{"date":"","mood":null,"tags":[],"people":[],"body":"x",'
       '"extra":{},"raw":false,"path":null,"original":null,"attachments":[]}',
     );
     final d = (await drafts.read())!;
     expect((d.entry.body, d.entry.favorite), ('x', false));
+    expect([d.entry.trackers, d.template], [<String, Object>{}, null]);
   });
 
   test(

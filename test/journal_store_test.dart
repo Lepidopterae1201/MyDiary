@@ -400,4 +400,12 @@ void main() {
     );
     expect(parseEntry(await store.read(saved.path)).favorite, isTrue);
   });
+
+  test('suivis conservés à l\'enregistrement', () async {
+    final saved = await store.save(
+      entry: Entry(date: '', body: 'x', trackers: {'Sport': 45}),
+      now: DateTime(2026, 12, 17),
+    );
+    expect(parseEntry(await store.read(saved.path)).trackers, {'Sport': 45});
+  });
 }

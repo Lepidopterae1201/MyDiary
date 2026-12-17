@@ -5,8 +5,13 @@ import 'dart:math';
 import 'entry.dart';
 
 class Draft {
-  Draft(this.entry, {this.path, this.original, List<String>? attachments})
-    : attachments = attachments ?? [];
+  Draft(
+    this.entry, {
+    this.path,
+    this.original,
+    List<String>? attachments,
+    this.template,
+  }) : attachments = attachments ?? [];
 
   Entry entry;
 
@@ -18,6 +23,9 @@ class Draft {
 
   /// Chemins des fichiers à joindre.
   List<String> attachments;
+
+  /// Texte du modèle inséré, ou `null`.
+  String? template;
 }
 
 /// L'unique brouillon. Une seule instance par fichier : elle ordonne les accès.
@@ -46,10 +54,12 @@ class Drafts {
       'people': e.people,
       'body': e.body,
       'extra': e.extra,
+      'trackers': e.trackers,
       'raw': e.raw,
       'path': d.path,
       'original': d.original,
       'attachments': d.attachments,
+      'template': d.template,
     });
     return _queue(() async {
       final random = Random.secure().nextInt(1 << 32);
@@ -83,10 +93,13 @@ class Drafts {
           body: json['body'] as String,
           extra: json['extra'] as Map<String, dynamic>,
           raw: json['raw'] as bool,
+          // Absents des brouillons d'avant les suivis et les modèles.
+          trackers: Map<String, Object>.from(json['trackers'] as Map? ?? {}),
         ),
         path: json['path'] as String?,
         original: json['original'] as String?,
         attachments: List<String>.from(json['attachments'] as List),
+        template: json['template'] as String?,
       );
     } catch (_) {
       var aside = '${file.path}.illisible';

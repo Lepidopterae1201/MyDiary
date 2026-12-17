@@ -120,4 +120,29 @@ void main() {
       expect((e.mood, e.body, e.raw), (2, 'x', false), reason: src);
     }
   });
+  test('suivis lus hors de extra', () {
+    final e = parseEntry(
+      '---\nsuivis: {"Dépenses": 12.50, "Repas": "riz"}\n---\nx',
+    );
+    expect(e.raw, false);
+    expect(e.trackers, {'Dépenses': 12.5, 'Repas': 'riz'});
+    expect(e.extra, isEmpty);
+  });
+  test('aller-retour des suivis', () {
+    final e = Entry(
+      date: '',
+      trackers: {'Dépenses': 12.5, 'a: b': 45, 'dit "x"': 'é: "y"\nz'},
+    );
+    final again = parseEntry(serializeEntry(e));
+    expect([again.raw, again.trackers], [false, e.trackers]);
+    expect(serializeEntry(Entry(date: '')), isNot(contains('suivis')));
+  });
+  test('suivis inexploitables : brut', () {
+    for (final value in ['3', '{a: [1]}', '{a: true}', '{a: .nan}', '{a: }']) {
+      final src = '---\nsuivis: $value\n---\nx';
+      final e = parseEntry(src);
+      expect(e.raw, true, reason: value);
+      expect(serializeEntry(e), src, reason: value);
+    }
+  });
 }

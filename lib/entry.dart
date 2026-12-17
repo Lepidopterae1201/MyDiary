@@ -10,11 +10,13 @@ class Entry {
     List<String>? people,
     this.body = '',
     Map<String, Object?>? extra,
+    Map<String, Object>? trackers,
     this.raw = false,
     this.favorite = false,
   }) : tags = tags ?? [],
        people = people ?? [],
-       extra = extra ?? {};
+       extra = extra ?? {},
+       trackers = trackers ?? {};
 
   /// ISO 8601 avec décalage, ou vide : `DateTime` perdrait le décalage.
   String date;
@@ -23,6 +25,9 @@ class Entry {
   List<String> tags;
   List<String> people;
   String body;
+
+  /// Suivis de l'auteur (clé `suivis`) : nombres ou textes.
+  Map<String, Object> trackers;
 
   /// Clés inconnues de l'en-tête, réécrites telles quelles.
   Map<String, Object?> extra;
@@ -67,6 +72,10 @@ Entry parseEntry(String text) {
         List<String>.from(map.remove(key) as List? ?? const []);
     final tags = strings('etiquettes');
     final people = strings('personnes');
+    final trackers = Map<String, Object>.from(
+      map.remove('suivis') as Map? ?? const {},
+    );
+    if (trackers.values.any((v) => v is! num && v is! String)) return rawEntry;
     // Il ne reste que les clés inconnues.
     if (map.keys.any((k) => _lossy((root as YamlMap).nodes[k]!))) {
       return rawEntry;
@@ -77,6 +86,7 @@ Entry parseEntry(String text) {
       favorite: favorite,
       tags: tags,
       people: people,
+      trackers: trackers,
       extra: map,
       body: src.substring(match.end),
     );
@@ -95,6 +105,7 @@ String serializeEntry(Entry e) {
   if (e.favorite) out.writeln('favori: true');
   if (e.tags.isNotEmpty) out.writeln('etiquettes: ${jsonEncode(e.tags)}');
   if (e.people.isNotEmpty) out.writeln('personnes: ${jsonEncode(e.people)}');
+  if (e.trackers.isNotEmpty) out.writeln('suivis: ${jsonEncode(e.trackers)}');
   for (final MapEntry(:key, :value) in e.extra.entries) {
     // loadYaml écarte true, false et null, qui doivent rester des chaînes.
     final plain =

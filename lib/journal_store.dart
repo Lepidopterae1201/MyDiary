@@ -205,6 +205,7 @@ class JournalStore {
           favorite: entry.favorite,
           tags: entry.tags,
           people: entry.people,
+          trackers: entry.trackers,
           extra: entry.extra,
           raw: entry.raw,
           body: body,
