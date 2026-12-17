@@ -9,6 +9,7 @@ import '../journal_index.dart';
 import '../journal_store.dart';
 import '../search.dart';
 import '../widgets.dart';
+import 'conflict_screen.dart';
 import 'edit_screen.dart';
 import 'read_screen.dart';
 import 'settings_screen.dart';
@@ -64,6 +65,7 @@ class _ListScreenState extends State<ListScreen> {
   late final Stream<List<IndexedEntry>> _entries = widget.index.watchEntries();
   late final AppLifecycleListener _lifecycle;
   String? _error;
+  List<Conflict> _conflicts = const [];
   bool _synced = false;
   bool _opening = false;
   bool _exporting = false;
@@ -118,6 +120,47 @@ class _ListScreenState extends State<ListScreen> {
     await _sync();
   }
 
+  /// La première version lisible : une illisible ne bloque pas les autres.
+  Future<void> _resolve() async {
+    if (_opening) return;
+    _opening = true;
+    _searchFocus.unfocus();
+    try {
+      var conflict = _conflicts.first;
+      for (final c in _conflicts) {
+        try {
+          await widget.store.read(c.copy);
+          conflict = c;
+          break;
+        } on FileSystemException {
+          // L'écran le dira si aucune autre n'est lisible.
+        }
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<bool>(
+          builder: (_) =>
+              ConflictScreen(store: widget.store, conflict: conflict),
+        ),
+      );
+      // Même sans résolution : les fichiers ont pu changer.
+      if (mounted) await _sync();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Widget _conflictBanner() {
+    // Des entrées, pas des fichiers.
+    final n = {for (final c in _conflicts) c.original}.length;
+    return MaterialBanner(
+      content: Text(
+        n == 1 ? '1 entrée a deux versions' : '$n entrées ont deux versions',
+      ),
+      actions: [TextButton(onPressed: _resolve, child: const Text('Voir'))],
+    );
+  }
+
   Future<void> _export(List<IndexedEntry> found) async {
     if (_exporting) return;
     setState(() => _exporting = true);
@@ -167,6 +210,7 @@ class _ListScreenState extends State<ListScreen> {
           : await widget.device.hasAccess();
       if (granted) {
         await widget.index.sync(widget.store);
+        _conflicts = widget.store.listConflicts();
       } else {
         error = 'Accès aux fichiers non autorisé.';
       }
@@ -276,6 +320,7 @@ class _ListScreenState extends State<ListScreen> {
                   ),
                 ],
               ),
+            if (_conflicts.isNotEmpty) _conflictBanner(),
             Expanded(
               child: StreamBuilder(
                 stream: _entries,

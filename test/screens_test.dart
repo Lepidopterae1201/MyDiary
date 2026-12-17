@@ -1886,4 +1886,200 @@ void main() {
       isNull,
     );
   });
+
+  group('conflits', () {
+    const entry = '2026/12/2026-12-16-213045.md';
+    String copyOf(String path, [String device = 'ABC2DEF']) =>
+        '${p.withoutExtension(path)}'
+        '.sync-conflict-20261217-101500-$device.md';
+    final copy = copyOf(entry);
+    const mine =
+        '---\nhumeur: 4\netiquettes: ["ici"]\npersonnes: ["Ana"]\n---\n'
+        'Écrit sur le PC.';
+    const theirs =
+        '---\nhumeur: 2\netiquettes: ["là"]\npersonnes: ["Bo"]\n---\n'
+        'Écrit sur le téléphone.';
+    const keepThis = 'Garder celle-ci';
+    const both = 'Garder les deux';
+    const trash = 'Mettre à la corbeille';
+    const changed = 'Cette entrée a changé : relisez les deux versions.';
+
+    bool there(String path) => File(p.join(root.path, path)).existsSync();
+    String text(String path) =>
+        File(p.join(root.path, path)).readAsStringSync();
+
+    /// Atteint le bouton à la tabulation puis l'active.
+    Future<void> press(WidgetTester tester, String label, [int nth = 0]) async {
+      final button = tester.element(
+        find.ancestor(
+          of: find.text(label).at(nth),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+      );
+      bool focused() {
+        final context = FocusManager.instance.primaryFocus?.context;
+        var inside = context == button;
+        context?.visitAncestorElements((e) {
+          inside = inside || e == button;
+          return !inside;
+        });
+        return inside;
+      }
+
+      for (var i = 0; i < 30 && !focused(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(focused(), isTrue, reason: '$label inaccessible au clavier');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open(
+      WidgetTester tester, {
+      JournalStore Function(Directory) openStore = SyncStore.new,
+    }) async {
+      await start(tester, folder: root.path, openStore: openStore);
+      await press(tester, 'Voir');
+    }
+
+    testWidgets('bandeau absent sans conflit', (tester) async {
+      write(entry, mine);
+      await start(tester, folder: root.path);
+      expect(find.textContaining('deux versions'), findsNothing);
+      expect(find.text('Voir'), findsNothing);
+      await stop(tester);
+    });
+
+    testWidgets('bandeau compte les entrées, pas les fichiers', (tester) async {
+      write(entry, mine);
+      write(copy, theirs);
+      write(copyOf(entry, 'XYZ7XYZ'), theirs);
+      await start(tester, folder: root.path);
+      expect(find.text('1 entrée a deux versions'), findsOneWidget);
+      write(copyOf('2026/12/autre.md'), theirs);
+      await resume(tester);
+      expect(find.text('2 entrées ont deux versions'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('les deux versions affichées en entier', (tester) async {
+      write(entry, mine);
+      write(copy, theirs);
+      await open(tester);
+      for (final shown in [
+        'Écrit sur le PC.',
+        'Écrit sur le téléphone.',
+        'Belle journée',
+        'Journée maussade',
+        '#ici',
+        '#là',
+        'Ana',
+        'Bo',
+      ]) {
+        expect(find.text(shown), findsOneWidget, reason: shown);
+      }
+      expect(find.textContaining('Modifiée le '), findsNWidgets(2));
+      expect(find.text(keepThis), findsNWidgets(2));
+      expect(find.text(trash), findsNothing);
+      Offset at(String s) => tester.getTopLeft(find.text(s));
+      // 800 px : côte à côte.
+      expect(at('Écrit sur le PC.').dy, at('Écrit sur le téléphone.').dy);
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+      expect(at('Écrit sur le PC.').dx, at('Écrit sur le téléphone.').dx);
+      expect(tester.takeException(), isNull);
+      await stop(tester);
+    });
+
+    for (final (name, label, nth, kept, entries) in [
+      ('garder l\'original', keepThis, 0, mine, 1),
+      ('garder la copie', keepThis, 1, theirs, 1),
+      ('garder les deux', both, 0, mine, 2),
+    ]) {
+      testWidgets('chaque choix au clavier retire le bandeau : $name', (
+        tester,
+      ) async {
+        write(entry, mine);
+        write(copy, theirs);
+        await open(tester);
+        await press(tester, label, nth);
+        expect(find.textContaining('deux versions'), findsNothing);
+        expect(there(copy), isFalse);
+        expect(text(entry), kept);
+        expect(find.byType(ListTile), findsNWidgets(entries));
+        await stop(tester);
+      });
+    }
+
+    for (final (label, survives) in [(keepThis, true), (trash, false)]) {
+      testWidgets('original absent : $label', (tester) async {
+        write(copy, theirs);
+        await open(tester);
+        expect(find.text('Écrit sur le téléphone.'), findsOneWidget);
+        expect(find.text(keepThis), findsOneWidget);
+        expect(find.text(both), findsNothing);
+        await press(tester, label);
+        expect(find.textContaining('deux versions'), findsNothing);
+        expect(there(copy), isFalse);
+        expect(there(entry), survives);
+        expect(there('.corbeille/$copy'), !survives);
+        await stop(tester);
+      });
+    }
+
+    testWidgets('changement entre-temps : message et rechargement', (
+      tester,
+    ) async {
+      write(entry, mine);
+      write(copy, theirs);
+      await open(tester);
+      write(entry, 'Changé ailleurs.');
+      await press(tester, keepThis, 1);
+      expect(find.text(changed), findsOneWidget);
+      expect(find.text('Changé ailleurs.'), findsOneWidget);
+      expect(text(entry), 'Changé ailleurs.');
+      expect(text(copy), theirs);
+      await press(tester, keepThis, 1);
+      expect(text(entry), theirs);
+      expect(find.text('Voir'), findsNothing);
+      await stop(tester);
+    });
+
+    testWidgets('deux conflits sur une entrée, l\'un après l\'autre', (
+      tester,
+    ) async {
+      write(entry, mine);
+      write(copy, theirs);
+      write(copyOf(entry, 'XYZ7XYZ'), 'Troisième version.');
+      await open(tester);
+      await press(tester, keepThis);
+      expect(find.text('1 entrée a deux versions'), findsOneWidget);
+      await press(tester, 'Voir');
+      expect(find.text('Troisième version.'), findsOneWidget);
+      await press(tester, keepThis);
+      expect(find.textContaining('deux versions'), findsNothing);
+      await stop(tester);
+    });
+
+    testWidgets('version illisible : message, et les autres restent '
+        'accessibles', (tester) async {
+      write(entry, mine);
+      File(p.join(root.path, copy)).writeAsBytesSync([0xff, 0xfe, 0x00]);
+      await open(tester);
+      expect(find.textContaining('Lecture impossible.'), findsOneWidget);
+      expect(find.text(keepThis), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      // Une version lisible passe avant l'illisible.
+      write(copyOf(entry, 'XYZ7XYZ'), theirs);
+      await resume(tester);
+      await press(tester, 'Voir');
+      expect(find.text('Écrit sur le téléphone.'), findsOneWidget);
+      await stop(tester);
+    });
+  });
 }
