@@ -189,6 +189,27 @@ void main() {
     expect(text(original), mine);
   });
 
+  test('original absent : un nom déjà pris n\'est pas remplacé', () async {
+    // Un lien pendant : « absent » à la vérification, mais le nom est pris.
+    file(original).deleteSync();
+    Link(file(original).path).createSync('${root.path}/nulle-part');
+    for (final keep in [Keep.copy, Keep.both]) {
+      await expectLater(
+        resolve(keep, seen: null),
+        throwsA(isA<ConflictChanged>()),
+      );
+    }
+    expect(Link(file(original).path).existsSync(), isTrue);
+    expect(text(copy), theirs);
+  });
+
+  test('les fichiers cachés ne sont pas copiés', () async {
+    put('$dir/$name/.syncthing.b.jpg.tmp', 'partiel');
+    await resolve(Keep.both);
+    expect(text('$dir/$name-2/a.jpg'), 'photo');
+    expect(file('$dir/$name-2/.syncthing.b.jpg.tmp').existsSync(), isFalse);
+  });
+
   test('rien n\'est écrasé dans la corbeille', () async {
     put('.corbeille/$original', 'ancien');
     put('.corbeille/$copy', 'ancienne copie');

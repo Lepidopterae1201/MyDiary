@@ -307,13 +307,7 @@ class JournalStore {
     if (!source.existsSync()) {
       throw FileSystemException('Entrée introuvable', source.path);
     }
-    final trash = _makeDirs(p.join('.corbeille', p.dirname(path)));
-    final target = _reserve(
-      trash.path,
-      p.basenameWithoutExtension(path),
-      '.md',
-      folder: true,
-    );
+    final target = _reserveTrash(path);
     try {
       source.renameSync(target.path);
     } catch (_) {
@@ -323,11 +317,21 @@ class JournalStore {
     return target;
   }
 
+  File _reserveTrash(String path) => _reserve(
+    _makeDirs(p.join('.corbeille', p.dirname(path))).path,
+    p.basenameWithoutExtension(path),
+    '.md',
+    folder: true,
+  );
+
   /// [to] doit être un nom libre : la copie y remplacerait les homonymes.
   void _copyFolder(Directory from, Directory to) {
     to.createSync();
     for (final item in from.listSync(followLinks: false)) {
-      final path = p.join(to.path, p.basename(item.path));
+      final name = p.basename(item.path);
+      // Fichiers cachés : temporaires de Syncthing ou de l'appli.
+      if (name.startsWith('.')) continue;
+      final path = p.join(to.path, name);
       if (item is File) item.copySync(path);
       if (item is Directory) _copyFolder(item, Directory(path));
     }
@@ -353,18 +357,49 @@ class JournalStore {
 
     if (keep == Keep.original) {
       _trash(c.copy);
-    } else if (keep == Keep.copy || seenOriginal == null) {
-      // Interrompu entre les deux, la copie reste dans les conflits.
-      if (seenOriginal != null) _trash(c.original);
-      _file(c.copy).renameSync(_file(c.original).path);
+    } else if (seenOriginal == null) {
+      _takeName(c);
+    } else if (keep == Keep.copy) {
+      _replaceOriginal(c);
     } else {
       _keepBoth(c, seenCopy);
     }
   }
 
+  /// L'original est copié en corbeille puis remplacé d'un seul renommage :
+  /// interrompu, les deux textes restent en place.
+  void _replaceOriginal(Conflict c) {
+    final trashed = _reserveTrash(c.original);
+    try {
+      _file(c.original).copySync(trashed.path);
+      _file(c.copy).renameSync(_file(c.original).path);
+    } catch (_) {
+      trashed.deleteSync();
+      rethrow;
+    }
+  }
+
+  /// La copie prend le nom libre de l'original, réservé pour ne pas remplacer
+  /// un fichier que Syncthing viendrait d'apporter.
+  void _takeName(Conflict c) {
+    final target = _file(c.original);
+    try {
+      target.createSync(exclusive: true);
+    } on PathExistsException {
+      throw ConflictChanged();
+    }
+    try {
+      _file(c.copy).renameSync(target.path);
+    } catch (_) {
+      _discard(null, target);
+      rethrow;
+    }
+  }
+
   /// La copie devient une entrée avec ses propres pièces jointes. Elle n'est
   /// écartée qu'une fois la nouvelle entrée écrite.
-  void _keepBoth(Conflict c, String text) {
+  void _keepBoth(Conflict c, String seen) {
+    var text = seen;
     final parent = p.dirname(c.original);
     final reserved = _reserve(
       p.join(root.path, parent),
@@ -388,7 +423,8 @@ class JournalStore {
       _discard(temp, reserved);
       rethrow;
     }
-    _trash(c.copy);
+    // Changée pendant la copie des photos : elle reste dans les conflits.
+    if (!_changed(c.copy, seen)) _trash(c.copy);
   }
 
   /// Change le dossier des liens Markdown, encodés ou écrits à la main.
