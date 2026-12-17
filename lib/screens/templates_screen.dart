@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -58,7 +59,10 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       // Relu : la liste a pu changer sur un autre appareil.
       try {
         original = _settings.templates()[name];
-      } catch (_) {}
+      } catch (e) {
+        _reload('Échec : $e');
+        return;
+      }
       if (original == null) {
         _reload('Modèle introuvable : $name');
         return;
@@ -149,7 +153,13 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
           enabled: config != null,
           leading: const Icon(Icons.star_outline),
           title: const Text('Modèle par défaut'),
-          subtitle: Text(current == null ? 'Aucun' : '« $current »'),
+          subtitle: Text(
+            current == null
+                ? 'Aucun'
+                : _templates.containsKey(current)
+                ? '« $current »'
+                : 'Aucun (« $current » introuvable)',
+          ),
           onTap: _chooseDefault,
         ),
         const Divider(),
@@ -187,8 +197,25 @@ class _TemplateEditorState extends State<_TemplateEditor> {
   late final _text = TextEditingController(text: widget.original);
   String? _message;
 
+  /// Une seule question à la fois, même si Échap et la fermeture se suivent.
+  bool _asking = false;
+
+  // Fermer la fenêtre (PC) perdrait le texte tapé sans rien demander.
+  late final _lifecycle = AppLifecycleListener(
+    onExitRequested: () async => !_changed || await _askDiscard()
+        ? AppExitResponse.exit
+        : AppExitResponse.cancel,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
   @override
   void dispose() {
+    _lifecycle.dispose();
     _name.dispose();
     _text.dispose();
     super.dispose();
@@ -220,63 +247,71 @@ class _TemplateEditorState extends State<_TemplateEditor> {
     setState(() => _message = message);
   }
 
+  /// `true` si l'auteur abandonne ; `false` si une question est déjà posée.
+  Future<bool> _askDiscard() async {
+    if (_asking) return false;
+    _asking = true;
+    try {
+      return await confirm(
+        context,
+        'Abandonner les modifications de ce modèle ?',
+        'Abandonner',
+        cancel: 'Continuer',
+      );
+    } finally {
+      _asking = false;
+    }
+  }
+
   Future<void> _leave() async {
-    final leave = await confirm(
-      context,
-      'Abandonner les modifications de ce modèle ?',
-      'Abandonner',
-      cancel: 'Continuer',
-    );
-    if (leave && mounted) Navigator.pop(context);
+    // Lu ici, pas dans `canPop` : une frappe pas encore affichée compte.
+    if ((!_changed || await _askDiscard()) && mounted) Navigator.pop(context);
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_name, _text]),
-    builder: (context, _) => PopScope(
-      canPop: !_changed,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _leave();
-      },
-      child: SettingsPage(
-        title: widget.name ?? 'Nouveau modèle',
-        message: _message,
-        actions: [
-          IconButton(
-            tooltip: 'Enregistrer',
-            onPressed: _save,
-            icon: const Icon(Icons.check),
-          ),
-        ],
-        children: [
-          if (widget.name == null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                key: const Key('modele-nom'),
-                controller: _name,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Nom'),
-              ),
-            ),
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _leave();
+    },
+    child: SettingsPage(
+      title: widget.name ?? 'Nouveau modèle',
+      message: _message,
+      actions: [
+        IconButton(
+          tooltip: 'Enregistrer',
+          onPressed: _save,
+          icon: const Icon(Icons.check),
+        ),
+      ],
+      children: [
+        if (widget.name == null)
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: TextField(
-              key: const Key('modele-texte'),
-              controller: _text,
-              autofocus: widget.name != null,
-              maxLines: null,
-              minLines: 8,
-              keyboardType: TextInputType.multiline,
-              decoration: const InputDecoration(
-                labelText: 'Texte du modèle',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
-              ),
+              key: const Key('modele-nom'),
+              controller: _name,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Nom'),
             ),
           ),
-        ],
-      ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: TextField(
+            key: const Key('modele-texte'),
+            controller: _text,
+            autofocus: widget.name != null,
+            maxLines: null,
+            minLines: 8,
+            keyboardType: TextInputType.multiline,
+            decoration: const InputDecoration(
+              labelText: 'Texte du modèle',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }

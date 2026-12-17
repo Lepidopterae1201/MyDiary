@@ -2978,6 +2978,36 @@ void main() {
       },
     );
 
+    testWidgets('fermer la fenêtre pendant la saisie d\'un modèle : demandé', (
+      tester,
+    ) async {
+      write('.mydiary/journal.yaml', 'modele: Disparu\n');
+      await open(tester, 'Modèles');
+      expect(find.text('Aucun (« Disparu » introuvable)'), findsOneWidget);
+      await tap(tester, find.byTooltip('Nouveau modèle'));
+      await tester.enterText(find.byKey(const Key('modele-texte')), 'Tapé');
+
+      // Une seule question, même avec Échap puis la fermeture.
+      await escape(tester);
+      var exit = tester.binding.handleRequestAppExit();
+      await settle(tester);
+      expect(find.text('Continuer'), findsOneWidget);
+      expect(await exit, AppExitResponse.cancel);
+      await tap(tester, find.text('Continuer'));
+
+      exit = tester.binding.handleRequestAppExit();
+      await settle(tester);
+      await tap(tester, find.text('Continuer'));
+      expect(await exit, AppExitResponse.cancel);
+      expect(find.text('Tapé'), findsOneWidget);
+
+      exit = tester.binding.handleRequestAppExit();
+      await settle(tester);
+      await tap(tester, find.text('Abandonner'));
+      expect(await exit, AppExitResponse.exit);
+      await stop(tester);
+    });
+
     testWidgets('les boutons ont des info-bulles', (tester) async {
       await open(tester, 'Modèles');
       for (final button in tester.widgetList<IconButton>(
