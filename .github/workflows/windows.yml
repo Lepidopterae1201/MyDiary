@@ -20,6 +20,14 @@ jobs:
       - run: flutter pub get
       - run: flutter test -r github
       - run: flutter build windows --release
+      # Runtime Visual C++ à côté de l'exécutable : rien à installer sur le PC.
+      - name: Ajouter les DLL Visual C++
+        run: |
+          $release = 'build\windows\x64\runner\Release'
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item "$env:SystemRoot\System32\$dll" $release -ErrorAction Stop
+            Get-Item "$release\$dll" -ErrorAction Stop
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: MyDiary-windows

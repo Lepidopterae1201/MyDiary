@@ -1,6 +1,6 @@
 # MyDiary
 
-Journal personnel hors ligne pour Android et Linux. Chaque entrée est un fichier
+Journal personnel hors ligne pour Android, Linux et Windows. Chaque entrée est un fichier
 Markdown, lisible sans l'appli.
 
 ## Ce que fait l'étape 1
@@ -36,6 +36,50 @@ nix-shell --run 'flutter build apk --release && flutter install'
 ```
 
 L'appli demande l'accès à tous les fichiers, pour utiliser un dossier partagé.
+
+## Windows
+
+### Obtenir l'appli
+
+Sur GitHub, onglet **Actions**, flux « Windows », ouvrir la dernière exécution
+réussie de `main` et télécharger `MyDiary-windows` (section *Artifacts*). Il
+faut être connecté à un compte GitHub, et l'archive expire (au plus tard après
+90 jours) : la télécharger soi-même et la transmettre à la personne qui
+l'utilisera. Si elle a expiré, relancer le flux (*Run workflow*).
+
+### Installer
+
+1. Clic droit sur l'archive, « Extraire tout », dans un dossier à part. Garder
+   tous les fichiers ensemble ; ne pas lancer l'appli depuis l'archive.
+2. Lancer `my_diary.exe`. L'appli n'est pas signée : si SmartScreen la bloque,
+   cliquer sur « Informations complémentaires », puis « Exécuter quand même ».
+3. Choisir le dossier du journal, hors du dossier de l'appli.
+
+**Code oublié** : quitter l'appli et supprimer
+`%APPDATA%\dev.lepidopterae\my_diary\verrou.json`.
+
+**Restauration** : une sauvegarde qui contient un nom interdit par Windows
+(par exemple `10:30`, possible sur Android ou Linux) est refusée en entier.
+Renommer le fichier sur l'appareil d'origine, puis refaire une sauvegarde.
+
+### Synchroniser avec le téléphone
+
+Suivre le guide [Synchroniser le téléphone et le PC](#synchroniser-le-téléphone-et-le-pc),
+avec ces différences pour le PC.
+
+**Installer** (étape 2) : prendre
+[Syncthing Windows Setup](https://github.com/Bill-Stewart/SyncthingWindowsSetup),
+listé sur la [page de téléchargement de Syncthing](https://syncthing.net/downloads/).
+Garder le démarrage à l'ouverture de session (proposé par défaut) et accepter la
+règle de pare-feu (droits administrateur). L'interface s'ouvre par le raccourci
+« Syncthing Configuration Page » du menu Démarrer ; lui donner un mot de passe.
+
+**Avant d'associer** (étape 5) : « Actions », « Configuration », onglet
+« Connexions » : décocher « Découverte globale », « Relayage possible » et
+« Activer la translation d'adresses (NAT) » ; laisser « Découverte locale ».
+
+**Corbeille** (étape 4) : dans la fenêtre du partage, onglet « Préservation des
+fichiers », choisir « Style poubelle ».
 
 ## Raccourcis
 
