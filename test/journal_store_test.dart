@@ -262,6 +262,24 @@ void main() {
     await expectLater(store.delete(first), throwsA(isA<FileSystemException>()));
   });
 
+  test('suppression : une copie ordinaire garde ses photos', () async {
+    final att = [source('photo (1).jpg', 'A')];
+    final a = await store.save(entry: entry('un'), now: now, attachments: att);
+    final original = await store.read(a.path);
+    file(a.path).writeAsStringSync('ailleurs');
+    final b = await store.save(
+      entry: parseEntry(original),
+      now: now,
+      path: a.path,
+      original: original,
+    );
+    expect(b.conflict, isTrue);
+    await store.delete(a.path);
+    const folder = '2026/12/2026-12-16-213045';
+    expect(file('$folder/photo (1).jpg').readAsStringSync(), 'A');
+    expect(file('.corbeille/$folder/photo (1).jpg').readAsStringSync(), 'A');
+  });
+
   test('liste : pas les dossiers de pièces jointes', () async {
     final a = await store.save(
       entry: entry('un'),

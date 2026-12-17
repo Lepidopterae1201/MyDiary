@@ -274,8 +274,15 @@ class _EditScreenState extends State<EditScreen> {
 
   /// La date et l'heure écrites, sans le décalage : elles rangent et nomment
   /// une nouvelle entrée.
-  DateTime? get _wallClock =>
-      DateTime.tryParse(_entry.date.padRight(19).substring(0, 19).trim());
+  /// En UTC : une heure sautée au passage à l'heure d'été y reste telle quelle.
+  DateTime? get _wallClock {
+    final match = RegExp(
+      r'^(\d{4})-?(\d\d)-?(\d\d)(?:[T ](\d\d)(?::?(\d\d)(?::?(\d\d))?)?)?',
+    ).firstMatch(_entry.date);
+    if (match == null) return null;
+    int part(int i) => int.parse(match[i] ?? '0');
+    return DateTime.utc(part(1), part(2), part(3), part(4), part(5), part(6));
+  }
 
   Future<void> _save() async {
     if (_busy || _picking) return;

@@ -298,14 +298,10 @@ class JournalStore {
   }
 
   /// Déplace l'entrée et ses pièces jointes dans `.corbeille/`, sans écraser.
-  /// S'il reste une version en conflit, les pièces jointes sont copiées : ses
-  /// liens les désignent.
+  /// S'il reste une version en conflit ou une entrée voisine qui les désigne,
+  /// les pièces jointes sont copiées.
   Future<void> delete(String path) async {
-    final shared =
-        _file(path).parent.existsSync() &&
-        _file(path).parent.listSync().any(
-          (f) => conflictOriginal(p.basename(f.path)) == p.basename(path),
-        );
+    final shared = _sharesFolder(path);
     final target = _trash(path);
     final folder = _folder(path);
     if (folder.existsSync()) {
@@ -316,6 +312,25 @@ class JournalStore {
         folder.renameSync(trashed);
       }
     }
+  }
+
+  bool _sharesFolder(String path) {
+    final parent = _file(path).parent;
+    if (!parent.existsSync()) return false;
+    final name = p.basename(path);
+    final links = _linksTo(p.basename(_folder(path).path));
+    return parent.listSync().whereType<File>().any((f) {
+      final other = p.basename(f.path);
+      if (conflictOriginal(other) == name) return true;
+      if (other == name || other.startsWith('.') || !other.endsWith('.md')) {
+        return false;
+      }
+      try {
+        return links.hasMatch(f.readAsStringSync());
+      } on FileSystemException {
+        return true; // Illisible : dans le doute, les photos restent.
+      }
+    });
   }
 
   /// Déplace le seul fichier [path] dans `.corbeille/` et le renvoie.
@@ -388,7 +403,11 @@ class JournalStore {
   void _replaceOriginal(Conflict c) {
     final trashed = _reserveTrash(c.original);
     try {
-      _file(c.original).copySync(trashed.path);
+      // Sur disque avant que le renommage ne remplace l'original.
+      trashed.writeAsBytesSync(
+        _file(c.original).readAsBytesSync(),
+        flush: true,
+      );
       _file(c.copy).renameSync(_file(c.original).path);
     } catch (_) {
       trashed.deleteSync();
@@ -446,13 +465,18 @@ class JournalStore {
 
   /// Change le dossier des liens Markdown, encodés ou écrits à la main.
   String _relink(String text, String from, String to) {
-    final names = {_encode(from), Uri.encodeFull(from), from};
     return text.replaceAllMapped(
-      RegExp(
-        '(\\]\\(|\\]:)(\\s*<?(?:\\./)?)'
-        '(?:${names.map(RegExp.escape).join('|')})/',
-      ),
+      _linksTo(from),
       (m) => '${m[1]}${m[2]}${_encode(to)}/',
+    );
+  }
+
+  /// Les liens Markdown vers le dossier [folder].
+  RegExp _linksTo(String folder) {
+    final names = {_encode(folder), Uri.encodeFull(folder), folder};
+    return RegExp(
+      '(\\]\\(|\\]:)(\\s*<?(?:\\./)?)'
+      '(?:${names.map(RegExp.escape).join('|')})/',
     );
   }
 }

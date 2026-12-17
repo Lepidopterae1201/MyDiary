@@ -119,6 +119,9 @@ services.syncthing = {
 };
 ```
 
+Si Syncthing tourne déjà comme service utilisateur, ne pas activer ce service
+système : garder celui qui est en place.
+
 Puis `sudo nixos-rebuild switch`. L'interface est à
 <http://127.0.0.1:8384> ; lui donner un mot de passe quand elle le propose.
 
@@ -134,6 +137,10 @@ vérifier ses « Conditions d'exécution » (Wi-Fi de la maison).
 2. Sur le PC, ajouter le dossier du journal et le partager avec le téléphone.
 3. Sur le téléphone, accepter le partage et choisir le dossier du journal,
    en mode « Envoyer et recevoir » des deux côtés.
+
+   **Activer la gestion des versions (étape 4) au moment même d'ajouter le
+   dossier sur le PC et de l'accepter sur le téléphone**, avant la première
+   synchronisation.
 4. Ouvrir ce même dossier dans MyDiary sur les deux appareils.
 
 À l'ouverture du journal, MyDiary crée le fichier `.stignore` s'il manque, pour
@@ -143,7 +150,7 @@ ajouter soi-même la ligne `(?d)*.tmp`.
 
 ### 4. Activer la corbeille de Syncthing
 
-Sur **les deux** appareils : modifier le dossier partagé, « Gestion des
+Sur **les deux** appareils, dès l'ajout du dossier : dans ses réglages, « Gestion des
 versions » (*File Versioning*), choisir « Corbeille » (*Trash Can*). Un fichier
 supprimé ou remplacé par l'autre appareil est alors gardé dans `.stversions/`.
 Sans cela, une suppression ou un déplacement accidentel du dossier se propage

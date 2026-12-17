@@ -700,6 +700,22 @@ void main() {
     await stop(tester);
   });
 
+  // Ne prouve quelque chose que dans un fuseau à heure d'été (Europe/Paris).
+  testWidgets('heure inexistante localement : nom du fichier fidèle', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => Drafts(draftFile())
+          .write(Draft(Entry(date: '2026-03-29T02:30:00+01:00', body: 'Nuit'))),
+    );
+    await start(tester, folder: root.path);
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tap(tester, find.text('Reprendre'));
+    await tap(tester, find.byTooltip('Enregistrer'));
+    expect(p.basename(entries().single.path), '2026-03-29-023000.md');
+    await stop(tester);
+  });
+
   testWidgets('modifier garde la date', (tester) async {
     write(
       '2026/12/a.md',
