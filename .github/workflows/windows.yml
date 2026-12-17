@@ -18,8 +18,8 @@ jobs:
           flutter-version: 3.50.1
       - run: flutter pub get
       - run: flutter test -r github --file-reporter json:test-results.json
-      # Une seule annotation listant tous les échecs : GitHub en limite le nombre
-      # par étape, et le journal du run n'est pas lisible sans compte.
+      # Le journal du run n'est pas lisible sans compte, les annotations oui.
+      # GitHub les tronque à 4 Ko et en garde 10 par étape : d'où les paquets.
       - name: Résumer les tests en échec
         if: failure()
         shell: bash
@@ -32,9 +32,11 @@ jobs:
             | [$e[] | select(.type == "error")
                | $tests["\(.testID)"] as $t
                | "\($files["\($t.suiteID)"] | sub(".*[/\\\\]test[/\\\\]"; "test/")) : \($t.name)\n  \(.error[:400] | gsub("\n"; "\n  "))"]
-            | if length == 0 then empty else
-                "::error title=Tests en échec (\(length) erreurs)::" + (join("\n") | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))
-              end
+            | reduce .[] as $f ([];
+                if length > 0 and (.[-1] + "\n" + $f | utf8bytelength) < 4000
+                then .[-1] += "\n" + $f else . + [$f] end)
+            | to_entries[]
+            | "::error title=Tests en échec (\(.key + 1))::" + (.value | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))
           ' test-results.json
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v7
