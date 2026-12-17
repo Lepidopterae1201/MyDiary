@@ -8,6 +8,7 @@ import 'drafts.dart';
 import 'journal_index.dart';
 import 'journal_store.dart';
 import 'screens/list_screen.dart';
+import 'screens/lock_screen.dart';
 import 'screens/setup_screen.dart';
 import 'theme.dart';
 
@@ -97,6 +98,9 @@ class _MyDiaryAppState extends State<MyDiaryApp> {
       navigatorKey: _navigator,
       theme: carnetTheme(Brightness.light),
       darkTheme: carnetTheme(Brightness.dark),
+      // Au-dessus du Navigator : dialogues et pages restent dessous.
+      builder: (context, child) =>
+          LockGate(device: widget.device, child: child!),
       home: folder == null
           ? SetupScreen(onChoose: _choose)
           : ListScreen(

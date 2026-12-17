@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -16,6 +17,7 @@ import 'package:my_diary/journal_store.dart';
 import 'package:my_diary/main.dart';
 import 'package:my_diary/screens/edit_screen.dart';
 import 'package:my_diary/screens/list_screen.dart';
+import 'package:my_diary/screens/lock_screen.dart';
 import 'package:my_diary/screens/read_screen.dart';
 import 'package:my_diary/screens/settings_screen.dart';
 import 'package:my_diary/screens/setup_screen.dart';
@@ -56,6 +58,53 @@ class FakeDevice extends Device {
 
   @override
   Future<void> saveFolder(String path) async => saved = path;
+
+  // Verrou : Android (système) ou PC (code de l'appli).
+  bool system = false;
+  bool lock = false;
+  bool canAuth = true;
+  bool authOk = true;
+  int auths = 0;
+  String? code;
+  int checks = 0;
+  bool? secure;
+  DateTime clock = DateTime(2026, 12, 17, 12);
+
+  @override
+  bool get systemAuth => system;
+  @override
+  DateTime now() => clock;
+  @override
+  Future<bool> lockEnabled() async => system ? lock : code != null;
+  @override
+  Future<void> setLockEnabled(bool on) async {
+    if (system) {
+      lock = on;
+    } else if (!on) {
+      code = null;
+    }
+  }
+
+  @override
+  Future<bool> canAuthenticate() async => canAuth;
+  @override
+  Future<bool> authenticate() async {
+    auths++;
+    if (authOk) authenticatedAt = clock;
+    return authOk;
+  }
+
+  @override
+  Future<void> setSecureScreen(bool on) async => secure = on;
+  @override
+  Future<void> setCode(String value) async => code = value;
+  @override
+  Future<bool> checkCode(String value) async {
+    checks++;
+    // Le vrai calcul dure environ 2 s.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    return value == code;
+  }
 }
 
 /// Lecture synchrone : `testWidgets` n'attend pas les vraies E/S.
@@ -1263,6 +1312,313 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsNothing);
+    await stop(tester);
+  });
+
+  final lockTitle = find.text('MyDiary est verrouillé');
+  final codeField = find.widgetWithText(TextField, 'Code');
+
+  Future<void> ctrlL(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> unlock(WidgetTester tester, String code) async {
+    await tester.enterText(codeField, code);
+    await tester.tap(find.text('Déverrouiller'));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('désactivé par défaut', (tester) async {
+    write('2026/12/a.md', entry);
+    await start(tester, folder: root.path);
+    expect(find.text('Une belle journée.'), findsOneWidget);
+    expect(lockTitle, findsNothing);
+    await ctrlL(tester);
+    expect(lockTitle, findsNothing);
+    expect(device.secure, false);
+    await stop(tester);
+  });
+
+  testWidgets('ouverture verrouillée : aucune entrée visible', (tester) async {
+    write('2026/12/a.md', entry);
+    device.code = '1234';
+    await start(tester, folder: root.path);
+    expect(lockTitle, findsOneWidget);
+    expect(find.text('Une belle journée.'), findsNothing);
+    expect(find.byTooltip('Réglages'), findsNothing);
+    expect(find.bySemanticsLabel('Une belle journée.'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('mauvais code reste verrouillé', (tester) async {
+    write('2026/12/a.md', entry);
+    device.code = '1234';
+    await start(tester, folder: root.path);
+
+    await tester.enterText(codeField, '0000');
+    // Envois répétés pendant la vérification : un seul calcul.
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.tap(find.text('Déverrouiller'));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(device.checks, 1);
+    expect(find.text('Code incorrect.'), findsOneWidget);
+    expect(lockTitle, findsOneWidget);
+    expect(find.text('Une belle journée.'), findsNothing);
+
+    await unlock(tester, '1234');
+    expect(lockTitle, findsNothing);
+    expect(find.text('Une belle journée.'), findsOneWidget);
+    // Les raccourcis marchent dès le déverrouillage.
+    await ctrlF(tester);
+    expect(searchFocused(tester), isTrue);
+    await stop(tester);
+  });
+
+  testWidgets('saisie conservée après déverrouillage', (tester) async {
+    device.code = '1234';
+    await start(tester, folder: root.path);
+    await unlock(tester, '1234');
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'En cours');
+    await ctrlL(tester);
+    expect(find.text('En cours'), findsNothing);
+
+    // Fenêtre fermée sous le verrou : le brouillon est écrit.
+    final exit = tester.binding.handleRequestAppExit();
+    await settle(tester);
+    expect(await exit, AppExitResponse.exit);
+    expect(draftFile().readAsStringSync(), contains('En cours'));
+
+    await unlock(tester, '1234');
+    expect(find.text('En cours'), findsOneWidget);
+    // Le focus revient au texte.
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditScreen>(),
+      isNotNull,
+    );
+    await stop(tester);
+  });
+
+  testWidgets('Ctrl+L verrouille sur PC, et 5 min sans activité', (
+    tester,
+  ) async {
+    write('2026/12/a.md', entry);
+    device.code = '1234';
+    await start(tester, folder: root.path);
+    await unlock(tester, '1234');
+    await ctrlL(tester);
+    expect(lockTitle, findsOneWidget);
+    await unlock(tester, '1234');
+
+    device.clock = device.clock.add(const Duration(minutes: 4));
+    await tester.pump(const Duration(seconds: 30));
+    expect(lockTitle, findsNothing);
+    // Une activité repousse l'échéance.
+    await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+    device.clock = device.clock.add(const Duration(minutes: 4));
+    await tester.pump(const Duration(seconds: 30));
+    expect(lockTitle, findsNothing);
+    device.clock = device.clock.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(lockTitle, findsOneWidget);
+    expect(find.text('Une belle journée.'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('rien n\'est atteignable sous le verrou (Ctrl+S, Tab, dialogue '
+      'ouvert)', (tester) async {
+    device.code = '1234';
+    await start(tester, folder: root.path);
+    await unlock(tester, '1234');
+    await tap(tester, find.byTooltip('Nouvelle entrée'));
+    await tester.enterText(bodyField, 'Secret');
+    await tap(tester, find.text('+ étiquette'));
+    expect(find.text('Ajouter'), findsOneWidget);
+    await ctrlL(tester);
+    expect(find.text('Ajouter'), findsNothing);
+
+    for (var i = 0; i < 6; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final context = FocusManager.instance.primaryFocus?.context;
+      expect(context?.findAncestorWidgetOfExactType<LockScreen>(), isNotNull);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await ctrlS(tester);
+    expect(entries(), isEmpty);
+    expect(find.text('Secret'), findsNothing);
+
+    await unlock(tester, '1234');
+    expect(find.text('Ajouter'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets(
+    'Android : demandé à l\'ouverture et après 1 min en arrière-plan',
+    (tester) async {
+      write('2026/12/a.md', entry);
+      device
+        ..system = true
+        ..lock = true;
+      await start(tester, folder: root.path);
+      // Demandé tout de suite, accepté.
+      expect(device.auths, 1);
+      expect(device.secure, true);
+      expect(find.text('Une belle journée.'), findsOneWidget);
+
+      Future<void> away(Duration time) async {
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        device.clock = device.clock.add(time);
+        for (final state in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      // Sélecteur de fichiers : moins d'une minute, pas de verrou.
+      await away(const Duration(seconds: 50));
+      expect(lockTitle, findsNothing);
+
+      device.authOk = false;
+      await away(const Duration(minutes: 2));
+      expect(lockTitle, findsOneWidget);
+      expect(device.auths, 2);
+      expect(find.text('Une belle journée.'), findsNothing);
+
+      // Le code du téléphone ouvre une autre activité : pas de nouveau verrou.
+      device.authOk = true;
+      await tester.tap(find.text('Déverrouiller'));
+      await away(const Duration(minutes: 2));
+      expect(lockTitle, findsNothing);
+      expect(device.auths, 3);
+      await stop(tester);
+    },
+  );
+
+  testWidgets('Android : téléphone sans verrouillage, verrou à désactiver', (
+    tester,
+  ) async {
+    device
+      ..system = true
+      ..lock = true
+      ..canAuth = false;
+    await start(tester, folder: root.path);
+    expect(lockTitle, findsOneWidget);
+    expect(device.auths, 0);
+    expect(find.textContaining('plus de verrouillage'), findsOneWidget);
+    await tester.tap(find.text('Désactiver le verrou'));
+    await tester.pumpAndSettle();
+    expect(lockTitle, findsNothing);
+    expect(device.lock, false);
+    expect(device.secure, false);
+    await stop(tester);
+  });
+
+  final lockSwitch = find.widgetWithText(
+    SwitchListTile,
+    'Verrouiller l\'appli',
+  );
+
+  testWidgets('Android sans verrouillage système : activation refusée', (
+    tester,
+  ) async {
+    device
+      ..system = true
+      ..canAuth = false;
+    await settings(tester);
+    await tester.tap(lockSwitch);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('verrouillage d\'écran'), findsOneWidget);
+    expect(device.lock, false);
+    expect(device.auths, 0);
+
+    device.canAuth = true;
+    await tester.tap(lockSwitch);
+    await tester.pumpAndSettle();
+    expect(device.lock, true);
+    expect(device.secure, true);
+    expect(device.auths, 1);
+
+    // Désactiver demande aussi le système.
+    device.authOk = false;
+    await tester.tap(lockSwitch);
+    await tester.pumpAndSettle();
+    expect(device.lock, true);
+    await stop(tester);
+  });
+
+  testWidgets('PC : code saisi deux fois, désactiver demande le code', (
+    tester,
+  ) async {
+    await settings(tester);
+    expect(find.text('Changer le code'), findsNothing);
+    await tester.tap(lockSwitch);
+    await tester.pumpAndSettle();
+    final first = find.widgetWithText(TextField, 'Nouveau code');
+    final second = find.widgetWithText(TextField, 'Confirmer le code');
+    await tester.enterText(first, '123');
+    await tester.enterText(second, '123');
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(find.text('Au moins 4 caractères.'), findsOneWidget);
+    await tester.enterText(first, '1234');
+    await tester.enterText(second, '1235');
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(find.text('Les deux codes diffèrent.'), findsOneWidget);
+    expect(device.code, isNull);
+    await tester.enterText(second, '1234');
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(device.code, '1234');
+    expect(find.text('Changer le code'), findsOneWidget);
+
+    // Changer : le code actuel d'abord.
+    await tester.tap(find.text('Changer le code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Code actuel'),
+      '0000',
+    );
+    await tester.tap(find.text('Valider'));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Code incorrect.'), findsOneWidget);
+    expect(find.text('Nouveau code'), findsNothing);
+    expect(device.code, '1234');
+
+    // Désactiver : mauvais puis bon code.
+    await tester.tap(lockSwitch);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Code actuel'),
+      '1234',
+    );
+    await tester.tap(find.text('Valider'));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(device.code, isNull);
+    expect(find.text('Changer le code'), findsNothing);
     await stop(tester);
   });
 

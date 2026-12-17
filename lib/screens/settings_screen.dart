@@ -37,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _message;
   DateTime? _last;
   String? _folder;
+  bool _lock = false;
 
   @override
   void initState() {
@@ -47,10 +48,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _read() async {
     final date = await widget.device.lastBackup();
     final folder = await widget.device.backupFolder();
+    final lock = await widget.device.lockEnabled();
     if (mounted) {
       setState(() {
         _last = date;
         _folder = folder;
+        _lock = lock;
       });
     }
   }
@@ -152,6 +155,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Activer, désactiver ou changer le code demande toujours de s'identifier.
+  /// Sur PC, les codes sont demandés avant [_run] : pendant la saisie, rien
+  /// n'est en cours.
+  Future<void> _toggleLock() async {
+    if (_busy) return;
+    final device = widget.device;
+    final on = !_lock;
+    String? code;
+    if (!device.systemAuth) {
+      code = on
+          ? await _codeDialog('Nouveau code', confirm: true)
+          : await _codeDialog('Code actuel', confirm: false);
+      if (code == null) return;
+    }
+    await _run(() async {
+      if (device.systemAuth) {
+        if (on && !await device.canAuthenticate()) {
+          return 'Définissez d\'abord un verrouillage d\'écran sur le '
+              'téléphone (code, schéma ou empreinte).';
+        }
+        if (!await device.authenticate()) return 'Non confirmé.';
+        await device.setLockEnabled(on);
+      } else if (on) {
+        await device.setCode(code!);
+      } else {
+        if (!await device.checkCode(code!)) return 'Code incorrect.';
+        await device.setLockEnabled(false);
+      }
+      await device.setSecureScreen(on);
+      await _read();
+      return on ? 'Verrou activé.' : 'Verrou désactivé.';
+    });
+  }
+
+  Future<void> _changeCode() async {
+    if (_busy) return;
+    final current = await _codeDialog('Code actuel', confirm: false);
+    if (current == null) return;
+    var ok = false;
+    await _run(() async {
+      ok = await widget.device.checkCode(current);
+      return ok ? null : 'Code incorrect.';
+    });
+    if (!ok || !mounted) return;
+    final code = await _codeDialog('Nouveau code', confirm: true);
+    if (code == null) return;
+    await _run(() async {
+      await widget.device.setCode(code);
+      return 'Code changé.';
+    });
+  }
+
+  /// Un code, tapé deux fois si [confirm] ; `null` si annulé.
+  Future<String?> _codeDialog(String label, {required bool confirm}) =>
+      showDialog<String>(
+        context: context,
+        builder: (context) => _CodeDialog(label: label, confirm: confirm),
+      );
+
   Future<bool> _confirm(String text, String action) async =>
       await showDialog<bool>(
         context: context,
@@ -229,6 +291,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       subtitle: Text(widget.root.path),
                       onTap: () => _run(widget.onChoose),
                     ),
+                    SwitchListTile(
+                      value: _lock,
+                      onChanged: _busy ? null : (_) => _toggleLock(),
+                      secondary: const Icon(Icons.lock_outline),
+                      title: const Text('Verrouiller l\'appli'),
+                      subtitle: Text(
+                        widget.device.systemAuth
+                            ? 'Empreinte, visage ou code du téléphone, à '
+                                  'l\'ouverture et après 1 min en arrière-plan.'
+                            : 'Code de l\'appli, à l\'ouverture, après 5 min '
+                                  'sans activité ou avec Ctrl+L.',
+                      ),
+                    ),
+                    if (_lock && !widget.device.systemAuth)
+                      ListTile(
+                        enabled: !_busy,
+                        leading: const Icon(Icons.password),
+                        title: const Text('Changer le code'),
+                        onTap: _changeCode,
+                      ),
                     if (message != null)
                       Semantics(
                         liveRegion: true,
@@ -244,6 +326,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Ses champs vivent avec lui : libérés après l'animation de fermeture.
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog({required this.label, required this.confirm});
+
+  final String label;
+  final bool confirm;
+
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  final _first = TextEditingController(), _second = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _first.dispose();
+    _second.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (widget.confirm && _first.text.runes.length < 4) {
+      setState(() => _error = 'Au moins 4 caractères.');
+    } else if (widget.confirm && _first.text != _second.text) {
+      setState(() => _error = 'Les deux codes diffèrent.');
+    } else {
+      Navigator.pop(context, _first.text);
+    }
+  }
+
+  TextField _field(TextEditingController c, String label, bool auto) =>
+      TextField(
+        controller: c,
+        autofocus: auto,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: InputDecoration(labelText: label),
+        onSubmitted: (_) => _submit(),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final error = _error;
+    return AlertDialog(
+      title: Text(widget.confirm ? 'Code de l\'appli' : 'Confirmer'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          _field(_first, widget.label, true),
+          if (widget.confirm) _field(_second, 'Confirmer le code', false),
+          if (error != null) Semantics(liveRegion: true, child: Text(error)),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Valider')),
+      ],
     );
   }
 }

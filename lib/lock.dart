@@ -24,8 +24,10 @@ class CodeStore {
     final random = Random.secure();
     final salt = List.generate(16, (_) => random.nextInt(256));
     final text = jsonEncode({
+      'version': 1,
+      'iterations': _iterations,
       'salt': base64Encode(salt),
-      'hash': base64Encode(await _hash(code, salt)),
+      'hash': base64Encode(await _hash(code, salt, _iterations)),
     });
     final temp = File('${file.path}.${random.nextInt(1 << 32)}.tmp');
     try {
@@ -42,10 +44,11 @@ class CodeStore {
     try {
       final json =
           jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      if (json['version'] != 1) return false;
       final expected = base64Decode(json['hash'] as String);
       final salt = base64Decode(json['salt'] as String);
       return constantTimeBytesEquality.equals(
-        await _hash(code, salt),
+        await _hash(code, salt, json['iterations'] as int),
         expected,
       );
     } catch (_) {
@@ -58,12 +61,18 @@ class CodeStore {
   }
 }
 
+const _iterations = 600000;
+
 /// Hors de l'isolat principal : le calcul dure assez pour figer l'interface.
-Future<List<int>> _hash(String code, List<int> salt) => Isolate.run(() async {
+Future<List<int>> _hash(
+  String code,
+  List<int> salt,
+  int iterations,
+) => Isolate.run(() async {
   // Sans les pauses de la bibliothèque, inutiles hors de l'isolat principal.
   final pbkdf2 = DartPbkdf2(
     macAlgorithm: const DartHmac(DartSha256()),
-    iterations: 600000,
+    iterations: iterations,
     bits: 256,
     pausePeriod: Duration.zero,
   );

@@ -2,15 +2,27 @@ import 'dart:io';
 
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:local_auth_android/local_auth_android.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../backup.dart';
+import '../lock.dart';
 
 const _key = 'journal';
 const _backupDate = 'derniere_sauvegarde';
 const _backupDir = 'dossier_sauvegardes';
+const _lock = 'verrou';
+const _window = MethodChannel('mydiary/fenetre');
+
+/// Le fichier du code de l'appli, sur PC.
+Future<File> lockFile() async =>
+    File(p.join((await getApplicationSupportDirectory()).path, 'verrou.json'));
 
 /// Chemin réel du document choisi, ou `null` s'il n'y en a pas.
 String? archivePath(Uri uri) {
@@ -108,6 +120,63 @@ class Device {
 
   Future<void> saveFolder(String path) =>
       SharedPreferencesAsync().setString(_key, path);
+
+  /// Android : le verrou du téléphone ; sur PC, un code propre à l'appli.
+  bool get systemAuth => Platform.isAndroid;
+
+  DateTime now() => DateTime.now();
+
+  /// Dernière authentification système réussie.
+  DateTime? authenticatedAt;
+
+  Future<CodeStore> _codes() async => CodeStore(await lockFile());
+
+  /// Sur PC, actif tant que le fichier du code existe.
+  Future<bool> lockEnabled() async => systemAuth
+      ? await SharedPreferencesAsync().getBool(_lock) ?? false
+      : await (await _codes()).exists;
+
+  /// Sur PC, l'activation passe par [setCode].
+  Future<void> setLockEnabled(bool on) async {
+    if (systemAuth) {
+      await SharedPreferencesAsync().setBool(_lock, on);
+    } else if (!on) {
+      await (await _codes()).remove();
+    }
+  }
+
+  Future<void> setCode(String code) async => (await _codes()).set(code);
+
+  Future<bool> checkCode(String code) async => (await _codes()).check(code);
+
+  /// Le téléphone a un verrouillage d'écran ou une empreinte.
+  Future<bool> canAuthenticate() => LocalAuthentication().isDeviceSupported();
+
+  /// Empreinte, visage ou code du téléphone ; `false` si refusé ou annulé.
+  Future<bool> authenticate() async {
+    try {
+      final ok = await LocalAuthentication().authenticate(
+        localizedReason: 'Confirmez que c\'est bien vous.',
+        // Le système ne traduit pas ces textes.
+        authMessages: const [
+          AndroidAuthMessages(
+            signInTitle: 'MyDiary',
+            signInHint: 'Empreinte, visage ou code du téléphone',
+            cancelButton: 'Annuler',
+          ),
+        ],
+      );
+      if (ok) authenticatedAt = now();
+      return ok;
+    } on LocalAuthException {
+      return false;
+    }
+  }
+
+  /// Android : rien dans les applis récentes ni les captures d'écran.
+  Future<void> setSecureScreen(bool on) async {
+    if (Platform.isAndroid) await _window.invokeMethod('secure', on);
+  }
 }
 
 class SetupScreen extends StatefulWidget {

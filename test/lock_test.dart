@@ -39,11 +39,32 @@ void main() {
       file.createSync(recursive: true);
       file.writeAsStringSync(
         jsonEncode({
+          'version': 1,
+          'iterations': 600000,
           'salt': 'AAECAwQFBgcICQoLDA0ODw==',
           'hash': 'OwfdFOZidMHC5LNpDxgsuPqpejn/Pqxhuvet8ouHIu8=',
         }),
       );
       expect(await store.check('clé 42'), true);
+    });
+
+    test('version et itérations lues dans le fichier', () async {
+      await store.set('1234');
+      expect(content()['version'], 1);
+      expect(content()['iterations'], 600000);
+      // Calculée par hashlib.pbkdf2_hmac de Python, sel 0..15, 1 itération.
+      file.writeAsStringSync(
+        jsonEncode({
+          'version': 1,
+          'iterations': 1,
+          'salt': 'AAECAwQFBgcICQoLDA0ODw==',
+          'hash': 'Y0xtVb7H72s8cS9u4BJ8zBC5T0A7qF+9ovHSbU1/p4s=',
+        }),
+      );
+      expect(await store.check('clé 42'), true);
+      // Version inconnue : refusé, le verrou reste.
+      file.writeAsStringSync(jsonEncode({...content(), 'version': 2}));
+      expect(await store.check('clé 42'), false);
     });
 
     test('le fichier ne contient pas le code', () async {
