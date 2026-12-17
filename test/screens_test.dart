@@ -627,7 +627,7 @@ void main() {
       final file = entries().single;
       final month = day.substring(5, 7);
       expect(
-        p.relative(file.path, from: root.path),
+        p.split(p.relative(file.path, from: root.path)).join('/'),
         matches(RegExp('^${past.year}/$month/$day-\\d{6}\\.md\$')),
       );
       final date = parseEntry(file.readAsStringSync()).date;

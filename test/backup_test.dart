@@ -185,7 +185,11 @@ void main() {
         for (final name in ['a:b', 'NUL', 'b/con.md', 'x.', 'b/x '])
           [text(name)],
     ]) {
-      await expectRefused(forged(bad));
+      // TEMPORAIRE : trouver l'élément qui bloque sous Windows.
+      await expectRefused(forged(bad)).timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => fail('bloqué : ${bad.single.name}'),
+      );
     }
   });
 

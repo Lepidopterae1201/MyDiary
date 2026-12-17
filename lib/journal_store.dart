@@ -190,7 +190,8 @@ class JournalStore {
         '.md',
         folder: true,
       );
-      path = p.normalize('$folder/${p.basename(reserved.path)}');
+      // En `/` partout : listEntries et l'index les écrivent ainsi.
+      path = p.posix.normalize('$folder/${p.basename(reserved.path)}');
     }
 
     final target = _file(path);
@@ -386,8 +387,13 @@ class JournalStore {
     required String seenCopy,
   }) async {
     _checkRoot();
+    // Un lien pendant prend le nom : Windows créerait sa cible au lieu de
+    // refuser la réservation.
     final originalChanged = seenOriginal == null
-        ? FileSystemEntity.typeSync(_file(c.original).path) !=
+        ? FileSystemEntity.typeSync(
+                _file(c.original).path,
+                followLinks: false,
+              ) !=
               FileSystemEntityType.notFound
         : _changed(c.original, seenOriginal);
     if (originalChanged || _changed(c.copy, seenCopy)) throw ConflictChanged();
@@ -454,7 +460,9 @@ class JournalStore {
     );
     File? temp;
     try {
-      final path = p.normalize(p.join(parent, p.basename(reserved.path)));
+      final path = p.posix.normalize(
+        p.posix.join(parent, p.basename(reserved.path)),
+      );
       final from = _folder(c.original);
       if (_isRealDir(from)) {
         final to = _folder(path);

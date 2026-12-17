@@ -129,8 +129,10 @@ List<String> _walk(String root, String prefix) {
 List<String> _selection(String root, List<String> entries) {
   final real = Directory(root).resolveSymbolicLinksSync();
   // Faux pour un lien, ou un fichier atteint à travers un lien.
-  bool plain(String path) =>
-      File(p.join(root, path)).resolveSymbolicLinksSync() == p.join(real, path);
+  bool plain(String path) => p.equals(
+    File(p.join(root, path)).resolveSymbolicLinksSync(),
+    p.join(real, path),
+  );
   final store = JournalStore(Directory(root));
   final found = <String>{};
   for (final entry in entries) {
@@ -139,7 +141,8 @@ List<String> _selection(String root, List<String> entries) {
     }
     found.add(entry);
     for (final file in store.attachmentsOf(entry)) {
-      final path = p.relative(file.path, from: root);
+      // Noms d'archive en `/`, comme ceux de _walk.
+      final path = p.posix.joinAll(p.split(p.relative(file.path, from: root)));
       if (!path.endsWith('.tmp') && plain(path)) found.add(path);
     }
   }
@@ -248,6 +251,17 @@ class _Discard implements Sink<List<int>> {
   void close() {}
 }
 
+/// Lecteur (`C:`), flux NTFS, nom de périphérique, point ou espace final :
+/// Windows écrirait ailleurs ou nulle part.
+final _windowsBad = RegExp(
+  r'[<>:"|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$',
+  caseSensitive: false,
+);
+
+bool _badPart(String part) =>
+    ['', '.', '..'].contains(part) ||
+    Platform.isWindows && _windowsBad.hasMatch(part);
+
 /// Décode [input] et contrôle tous les noms et tous les CRC, sans rien écrire.
 List<ArchiveFile> _check(InputStream input) {
   final decoder = ZipDecoder();
@@ -269,7 +283,7 @@ List<ArchiveFile> _check(InputStream input) {
     if (entry.isSymbolicLink ||
         name.contains(r'\') ||
         name.contains('\x00') ||
-        name.split('/').any((part) => ['', '.', '..'].contains(part)) ||
+        name.split('/').any(_badPart) ||
         !names.add(name)) {
       refuse(entry.name);
     }
