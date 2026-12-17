@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:archive/archive_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_diary/backup.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory tmp;
@@ -28,7 +29,7 @@ void main() {
   /// Chemin relatif -> octets (null pour un dossier).
   Map<String, List<int>?> tree(Directory dir) => {
     for (final e in dir.listSync(recursive: true, followLinks: false))
-      e.path.substring(dir.path.length + 1): e is File
+      p.posix.joinAll(p.split(p.relative(e.path, from: dir.path))): e is File
           ? e.readAsBytesSync()
           : null,
   };
@@ -62,7 +63,7 @@ void main() {
     Link('${journal.path}/dossier-lié').createSync(tmp.path);
 
     final archive = await createBackup(journal, destination, now);
-    expect(archive.path, '${destination.path}/${backupName(now)}');
+    expect(archive.path, p.join(destination.path, backupName(now)));
     await restoreBackup(archive, target);
 
     expect(tree(target), expected);
@@ -128,13 +129,13 @@ void main() {
     Process.runSync('chmod', ['000', locked.path]);
     await expectLater(createBackup(journal, destination, now), refused);
     expect(destination.listSync(), isEmpty);
-  });
+  }, skip: Platform.isWindows); // Pas de chmod sous Windows.
 
   test('nom avec barre oblique inverse : refusé, pas renommé', () async {
     write(r'a\b.md', [1]);
     await expectLater(createBackup(journal, destination, now), refused);
     expect(destination.listSync(), isEmpty);
-  });
+  }, skip: Platform.isWindows); // Séparateur sous Windows, jamais dans un nom.
 
   test('cible non vide ou absente refusée', () async {
     fill();
@@ -179,6 +180,10 @@ void main() {
       [ArchiveFile.directory('../evil/')],
       [text('a.md')],
       [text('a.md/b')],
+      // Lecteur, flux NTFS, nom réservé ou point final : autre chemin écrit.
+      if (Platform.isWindows)
+        for (final name in ['a:b', 'NUL', 'b/con.md', 'x.', 'b/x '])
+          [text(name)],
     ]) {
       await expectRefused(forged(bad));
     }
@@ -246,9 +251,9 @@ void main() {
       now,
     );
     expect(archive.path, endsWith('export-2026-12-17-090503.zip'));
-    await restoreBackup(archive, target);
+    final zip = ZipDecoder().decodeBytes(archive.readAsBytesSync());
     expect(
-      tree(target).entries.where((e) => e.value != null).map((e) => e.key),
+      zip.map((f) => f.name),
       unorderedEquals([
         entry,
         '2026/12/2026-12-17-090000/pièce jointe (été).jpg',

@@ -133,7 +133,7 @@ void main() {
     expect(store.listEntries(), [original]);
     expect(store.listConflicts(), [conflict]);
     expect(text(copy), theirs);
-  });
+  }, skip: Platform.isWindows); // Pas de chmod sous Windows.
 
   for (final keep in [Keep.original, Keep.copy, Keep.both]) {
     test('original absent : garder renomme ($keep)', () async {

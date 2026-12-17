@@ -115,7 +115,7 @@ void main() {
     addTearDown(() => Process.runSync('chmod', ['755', '${root.path}/sous']));
     await expectLater(index.sync(store), throwsA(isA<FileSystemException>()));
     expect(await paths(), unorderedEquals(['a.md', 'sous/b.md']));
-  });
+  }, skip: Platform.isWindows); // Pas de chmod sous Windows.
 
   test('.md sans date : date tirée du nom, sinon de mtime', () async {
     write('2026-03-04-050607.md', 'nom complet');

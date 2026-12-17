@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_diary/entry.dart';
 import 'package:my_diary/journal_store.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory tmp;
@@ -35,6 +36,34 @@ void main() {
     expect(await store.read(b.path), '---\n---\ndeux');
     expect(everything().where((f) => f.endsWith('.tmp')), isEmpty);
   });
+
+  test('chemin renvoyé en /, comme listEntries', () async {
+    final r = await store.save(entry: entry('un'), now: now);
+    expect(r.path, isNot(contains(r'\')));
+    expect(store.listEntries(), [r.path]);
+  });
+
+  test('entrée ouverte ailleurs sans partage de suppression : erreur, texte intact', () async {
+    final a = await store.save(entry: entry('un'), now: now);
+    final original = await store.read(a.path);
+    // Ouvert par Dart, le fichier refuse d'être remplacé sous Windows.
+    final handle = file(a.path).openSync();
+    try {
+      await expectLater(
+        store.save(
+          entry: entry('deux'),
+          now: now,
+          path: a.path,
+          original: original,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+    } finally {
+      handle.closeSync();
+    }
+    expect(await store.read(a.path), original);
+    expect(everything().where((f) => f.endsWith('.tmp')), isEmpty);
+  }, skip: !Platform.isWindows);
 
   test('modification sans conflit : même fichier réécrit', () async {
     final a = await store.save(entry: entry('un'), now: now);
@@ -187,7 +216,7 @@ void main() {
     final r = await store.save(entry: entry('un'), now: now);
     expect(outside.readAsStringSync(), 'intact');
     expect(FileSystemEntity.isLinkSync(file(r.path).path), isFalse);
-    expect(planted.targetSync(), outside.path);
+    expect(p.normalize(planted.targetSync()), p.normalize(outside.path));
   });
 
   test('heic et heif sont des images', () async {
@@ -201,6 +230,8 @@ void main() {
     expect(text, contains('![b.heif]'));
   });
 
+  // Windows ne supprime pas un dossier dont un fichier est ouvert : selon
+  // l'avancement de la copie, la suppression faite par le test échoue.
   test('dossier disparu pendant l\'écriture : erreur d\'origine', () async {
     final saving = store.save(
       entry: entry('x'),
@@ -219,7 +250,7 @@ void main() {
       ),
     );
     expect(root.existsSync(), isFalse);
-  });
+  }, skip: Platform.isWindows);
 
   test('pièce jointe disparue', () async {
     final a = await store.save(entry: entry('un'), now: now);
@@ -334,7 +365,10 @@ void main() {
         attachments: [source('notes.md', 'jointe')],
       );
       final stem = path.substring(0, path.length - 3);
-      expect(store.attachmentsOf(path).single.path, endsWith('-pj/notes.md'));
+      expect(
+        p.normalize(store.attachmentsOf(path).single.path),
+        p.normalize(p.join(root.path, '$stem-pj', 'notes.md')),
+      );
       expect(await store.read(path), contains('-pj/notes.md)'));
       expect(store.listEntries(), unorderedEquals([path, month.path]));
       await store.delete(path);

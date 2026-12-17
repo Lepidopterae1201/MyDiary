@@ -291,7 +291,7 @@ void main() {
     expect(resized.allowUpscaling, isFalse);
     expect(
       (resized.imageProvider as FileImage).file.path,
-      endsWith('2026/12/a/ok é.png'),
+      endsWith(p.join('2026', '12', 'a', 'ok é.png')),
     );
     await stop(tester);
   });
@@ -437,6 +437,24 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 20));
     }
+    await tester.pumpAndSettle();
+  }
+
+  /// Laisse avancer les vraies E/S, sans l'horloge, jusqu'à [done] (5 s au
+  /// plus) : sous Windows elles sont bien plus lentes.
+  Future<void> waitFor(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 500; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+      if (done()) return;
+    }
+  }
+
+  Future<void> until(WidgetTester tester, Finder finder) async {
+    await waitFor(tester, () => finder.evaluate().isNotEmpty);
+    expect(finder, findsOneWidget);
     await tester.pumpAndSettle();
   }
 
@@ -792,18 +810,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(draftFile().existsSync(), isFalse);
     await tester.pump(const Duration(milliseconds: 600));
-    await settle(tester);
+    final saved = find.text('Brouillon enregistré');
+    await waitFor(tester, () => saved.evaluate().isNotEmpty);
     expect(draftFile().readAsStringSync(), contains('"un"'));
 
     await tester.enterText(bodyField, 'deux');
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(saved, findsNothing);
     // Sans avancer l'horloge d'une seconde.
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-      await tester.pump();
-    }
+    await waitFor(tester, () => saved.evaluate().isNotEmpty);
     expect(draftFile().readAsStringSync(), contains('"deux"'));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await stop(tester);
@@ -814,6 +830,7 @@ void main() {
     await tap(tester, find.byTooltip('Nouvelle entrée'));
     await tester.enterText(bodyField, 'Au clavier');
     await ctrlS(tester);
+    await waitFor(tester, () => find.byType(EditScreen).evaluate().isEmpty);
 
     expect(find.byType(EditScreen), findsNothing);
     expect(entries(), hasLength(1));
@@ -859,8 +876,8 @@ void main() {
     await tap(tester, find.byTooltip('Nouvelle entrée'));
     await tester.enterText(bodyField, 'Précieux');
     await tap(tester, find.byTooltip('Joindre un fichier'));
-    await tap(tester, find.byTooltip('Enregistrer'));
-    expect(find.textContaining('Pièce jointe introuvable'), findsOneWidget);
+    await tester.tap(find.byTooltip('Enregistrer'));
+    await until(tester, find.textContaining('Pièce jointe introuvable'));
     expect(draftFile().readAsStringSync(), contains('Précieux'));
     // Le message masque le bas de l'écran pendant quelques secondes.
     await tester.pump(const Duration(seconds: 5));
@@ -868,13 +885,14 @@ void main() {
     await tap(tester, find.byTooltip('Retirer disparu.jpg'));
 
     root.renameSync(p.join(tmp.path, 'ailleurs'));
-    await tap(tester, find.byTooltip('Enregistrer'));
-    expect(find.textContaining('Enregistrement impossible'), findsOneWidget);
+    await tester.tap(find.byTooltip('Enregistrer'));
+    await until(tester, find.textContaining('Enregistrement impossible'));
     expect(find.byType(EditScreen), findsOneWidget);
     expect(draftFile().readAsStringSync(), contains('Précieux'));
 
     Directory(p.join(tmp.path, 'ailleurs')).renameSync(root.path);
-    await tap(tester, find.byTooltip('Enregistrer'));
+    await tester.tap(find.byTooltip('Enregistrer'));
+    await waitFor(tester, () => find.byType(EditScreen).evaluate().isEmpty);
     expect(entries(), hasLength(1));
     expect(draftFile().existsSync(), isFalse);
     await stop(tester);
@@ -1218,17 +1236,6 @@ void main() {
   });
 
   /// Laisse avancer les vraies E/S (isolats) jusqu'à voir [finder].
-  Future<void> until(WidgetTester tester, Finder finder) async {
-    for (var i = 0; i < 500 && finder.evaluate().isEmpty; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
-    expect(finder, findsOneWidget);
-    await tester.pumpAndSettle();
-  }
-
   Future<void> settings(WidgetTester tester) async {
     await start(tester, folder: root.path);
     await tester.tap(find.byTooltip('Réglages'));
@@ -2004,7 +2011,10 @@ void main() {
   test('chemin réel d\'une archive choisie', () {
     String? path(String uri) => archivePath(Uri.parse(uri));
     const docs = 'content://com.android.externalstorage.documents/document';
-    expect(path('file:///home/a%20b.zip'), '/home/a b.zip');
+    expect(
+      path('file:///home/a%20b.zip'),
+      Platform.isWindows ? r'\home\a b.zip' : '/home/a b.zip',
+    );
     expect(
       path('$docs/primary%3ADownload%2Fj.zip'),
       '/storage/emulated/0/Download/j.zip',
