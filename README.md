@@ -99,6 +99,13 @@ choisir le modèle par défaut (ou aucun).
 unité facultative, par exemple « min ») ou un texte. Supprimer un suivi ne
 change pas les entrées : les valeurs déjà saisies restent.
 
+## Ce jour-là
+
+Le bouton « Ce jour-là » de la liste montre ce que vous avez écrit à la même
+date les années précédentes : extrait, humeur et étiquettes, une ligne par
+année (« Rien d'écrit ce jour-là » si l'année est vide). Le bouton calendrier
+change de date ; le 29 février regarde aussi le 28 des années non bissextiles.
+
 ## Statistiques
 
 Le bouton « Statistiques » de la liste montre, pour chaque suivi de type

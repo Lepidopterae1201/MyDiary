@@ -13,6 +13,7 @@ import '../search.dart';
 import '../widgets.dart';
 import 'conflict_screen.dart';
 import 'edit_screen.dart';
+import 'memories_screen.dart';
 import 'read_screen.dart';
 import 'settings_screen.dart';
 import 'stats_screen.dart';
@@ -135,6 +136,24 @@ class _ListScreenState extends State<ListScreen> {
     if (!mounted) return;
     await _readBackup();
     await _sync();
+  }
+
+  Future<void> _memories() async {
+    if (_opening) return;
+    _opening = true;
+    _searchFocus.unfocus();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MemoriesScreen(
+          store: widget.store,
+          drafts: widget.drafts,
+          device: widget.device,
+          index: widget.index,
+          onChanged: _sync,
+        ),
+      ),
+    );
+    _opening = false;
   }
 
   Future<void> _stats() async {
@@ -334,6 +353,11 @@ class _ListScreenState extends State<ListScreen> {
         appBar: AppBar(
           title: const Text('MyDiary'),
           actions: [
+            IconButton(
+              tooltip: 'Ce jour-là',
+              onPressed: _memories,
+              icon: const Icon(Icons.history),
+            ),
             IconButton(
               tooltip: 'Statistiques',
               onPressed: _stats,

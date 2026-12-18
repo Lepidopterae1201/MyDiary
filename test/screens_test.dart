@@ -20,6 +20,7 @@ import 'package:my_diary/main.dart';
 import 'package:my_diary/screens/edit_screen.dart';
 import 'package:my_diary/screens/list_screen.dart';
 import 'package:my_diary/screens/lock_screen.dart';
+import 'package:my_diary/screens/memories_screen.dart';
 import 'package:my_diary/screens/read_screen.dart';
 import 'package:my_diary/screens/settings_screen.dart';
 import 'package:my_diary/screens/setup_screen.dart';
@@ -3064,6 +3065,113 @@ void main() {
       await tap(tester, find.text('Suivis'));
       expect(find.byTooltip('Ajouter un suivi'), findsOneWidget);
       expect(find.byTooltip('Retour'), findsOneWidget);
+      await stop(tester);
+    });
+  });
+
+  group('Ce jour-là', () {
+    String two(int n) => '$n'.padLeft(2, '0');
+    final now = DateTime.now();
+    void day(int year, int month, int d, String body, [String extra = '']) =>
+        write(
+          '$year/${two(month)}/$year${two(month)}${two(d)}.md',
+          '---\ndate: $year-${two(month)}-${two(d)}\n$extra---\n$body\n',
+        );
+
+    Future<void> open(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Ce jour-là'));
+    }
+
+    testWidgets('années, année vide, autre date absente, retour', (
+      tester,
+    ) async {
+      day(
+        now.year - 1,
+        now.month,
+        now.day,
+        'Premier souvenir',
+        'humeur: 4\netiquettes: [sport]\n',
+      );
+      day(now.year - 3, now.month, now.day, 'Troisième souvenir');
+      final other = now.subtract(const Duration(days: 3));
+      day(now.year - 1, other.month, other.day, 'Autre jour');
+      await open(tester);
+      expect(find.textContaining('Premier souvenir'), findsOneWidget);
+      expect(find.textContaining('4/5'), findsOneWidget);
+      expect(find.textContaining('sport'), findsOneWidget);
+      expect(find.textContaining('Troisième souvenir'), findsOneWidget);
+      expect(find.text("Rien d'écrit ce jour-là"), findsOneWidget);
+      expect(find.textContaining('Autre jour'), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp('${now.year - 1}, humeur 4 sur 5')),
+        findsOneWidget,
+      );
+
+      await tap(tester, find.textContaining('Premier souvenir'));
+      expect(find.byType(ReadScreen), findsOneWidget);
+      await tap(tester, find.byTooltip('Retour'));
+      expect(find.byType(ReadScreen), findsNothing);
+      expect(find.textContaining('Premier souvenir'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('aucun souvenir', (tester) async {
+      await open(tester);
+      expect(find.text('Aucun souvenir à cette date.'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('choisir une date, annuler', (tester) async {
+      final other = now.subtract(const Duration(days: 1));
+      day(now.year - 1, other.month, other.day, 'Hier autrefois');
+      await open(tester);
+      expect(find.text('Aucun souvenir à cette date.'), findsOneWidget);
+
+      await tap(tester, find.byTooltip('Choisir une date'));
+      await tap(tester, find.text('Annuler'));
+      expect(find.text('Aucun souvenir à cette date.'), findsOneWidget);
+
+      await tap(tester, find.byTooltip('Choisir une date'));
+      await tap(tester, find.byIcon(Icons.edit_outlined));
+      await tester.enterText(
+        find.byType(TextField),
+        '${two(other.day)}/${two(other.month)}/${other.year}',
+      );
+      await tap(tester, find.text('OK'));
+      expect(find.textContaining('Hier autrefois'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('indicateur avant la première émission', (tester) async {
+      index = JournalIndex(NativeDatabase.memory());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MemoriesScreen(
+            store: SyncStore(root),
+            drafts: Drafts(File(p.join(tmp.path, 'brouillon.json'))),
+            device: device,
+            index: index,
+            onChanged: () async {},
+          ),
+        ),
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('29 février', (tester) async {
+      day(2024, 2, 29, 'Jour bissextile');
+      await open(tester);
+      await tap(tester, find.byTooltip('Choisir une date'));
+      await tap(tester, find.byIcon(Icons.edit_outlined));
+      await tester.enterText(find.byType(TextField), '29/02/2024');
+      await tap(tester, find.text('OK'));
+      expect(find.textContaining('Jour bissextile'), findsOneWidget);
+      expect(find.text('29 février'), findsOneWidget);
       await stop(tester);
     });
   });
