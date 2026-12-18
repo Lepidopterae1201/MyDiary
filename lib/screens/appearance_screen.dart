@@ -28,20 +28,30 @@ class AppearanceScreen extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(12),
             // Borné : à la taille 26 la liste garde l'essentiel de l'écran.
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 96),
-              child: SingleChildScrollView(
-                child: Text(
-                  'Été à Noël, 12 345 pas : « Quelle belle journée ! »',
-                  key: const Key('apercu'),
-                  style: TextStyle(
-                    fontFamily: font.family,
-                    fontSize: a.size,
-                    height: 1.7,
-                    color: scheme.onSurface,
+            child: Column(
+              children: [
+                // La couleur choisie, en trait sous l'échantillon.
+                Container(
+                  key: const Key('apercu-accent'),
+                  height: 4,
+                  color: scheme.primary,
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 96),
+                  child: SingleChildScrollView(
+                    child: Text(
+                      'Été à Noël, 12 345 pas : « Quelle belle journée ! »',
+                      key: const Key('apercu'),
+                      style: TextStyle(
+                        fontFamily: font.family,
+                        fontSize: a.size,
+                        height: 1.7,
+                        color: scheme.onSurface,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ),

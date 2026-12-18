@@ -3630,6 +3630,39 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('aperçu pleine largeur sur grand écran', (tester) async {
+      for (final size in [14.0, 26.0]) {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await open(tester, initial: Appearance(size: size), phone: false);
+        expect(
+          tester
+              .getSize(
+                find.ancestor(
+                  of: find.byKey(const Key('apercu')),
+                  matching: find.byType(Card),
+                ),
+              )
+              .width,
+          tester.getSize(find.byType(ListView)).width - 32, // marges
+          reason: '$size',
+        );
+        await stop(tester);
+      }
+    });
+
+    testWidgets('aperçu : trait à la couleur de l\'accent', (tester) async {
+      await open(tester);
+      Color bar() => tester
+          .widget<Container>(find.byKey(const Key('apercu-accent')))
+          .color!;
+      expect(bar(), accentFor('vert-bleu').light);
+      await tap(tester, find.bySemanticsLabel('Bleu'));
+      expect(bar(), accentFor('bleu').light);
+      await stop(tester);
+    });
+
     testWidgets('l\'aperçu a des accents et des chiffres', (tester) async {
       await open(tester);
       expect(
