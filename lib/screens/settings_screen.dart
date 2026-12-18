@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../backup.dart';
 import '../theme.dart';
+import 'appearance_screen.dart';
 import 'list_screen.dart';
 import 'setup_screen.dart';
 import 'templates_screen.dart';
@@ -338,6 +339,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     // En dernier : le message du travail en cours reste visible.
+                    ListTile(
+                      enabled: !_busy,
+                      leading: const Icon(Icons.palette_outlined),
+                      title: const Text('Apparence'),
+                      subtitle: const Text('Thème, couleur, police, taille'),
+                      onTap: () => _open(const AppearanceScreen()),
+                    ),
                     ListTile(
                       enabled: !_busy,
                       leading: const Icon(Icons.checklist),

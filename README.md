@@ -118,6 +118,13 @@ Ces réglages sont dans le dossier caché `.mydiary/` du journal
 synchronisés et sauvegardés avec les entrées. Un modèle supprimé va dans
 `.corbeille/`.
 
+## Apparence
+
+Réglages > Apparence : thème (système, clair, sombre), couleur, taille du texte
+(14 à 26) et huit polices, dont quatre manuscrites (lisibilité d'abord).
+Ces réglages sont propres à chaque appareil : ils ne sont ni synchronisés ni
+sauvegardés. « Rétablir » revient aux valeurs d'origine.
+
 ## Raccourcis
 
 `Ctrl+S` enregistre, `Échap` revient en arrière, `Ctrl+L` verrouille (si le

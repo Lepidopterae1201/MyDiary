@@ -2823,6 +2823,7 @@ void main() {
     JournalSettings journal() => JournalSettings(root);
     Future<void> open(WidgetTester tester, String tile) async {
       await settings(tester);
+      await tester.scrollUntilVisible(find.text(tile), 200);
       await tap(tester, find.text(tile));
     }
 
@@ -2911,6 +2912,7 @@ void main() {
       expect(find.textContaining('illisible'), findsOneWidget);
       expect(find.byTooltip('Ajouter un suivi'), findsNothing);
       await escape(tester);
+      await tester.scrollUntilVisible(find.text('Modèles'), 200);
       await tap(tester, find.text('Modèles'));
       expect(find.textContaining('illisible'), findsOneWidget);
       await tester.tap(find.text('Modèle par défaut'));
@@ -3447,6 +3449,158 @@ void main() {
           await tap(tester, find.byTooltip('Modifier'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: f.id);
+          await stop(tester);
+        }
+      });
+    }
+  });
+
+  group('écran Apparence', () {
+    /// La liste est paresseuse : amène [f] à l'écran avant de s'en servir.
+    Future<Finder> reveal(WidgetTester tester, Finder f) async {
+      await tester.scrollUntilVisible(
+        f,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      return f;
+    }
+
+    Future<AppearanceController> open(
+      WidgetTester tester, {
+      Appearance initial = const Appearance(),
+      bool phone = true,
+    }) async {
+      if (phone) {
+        tester.view.physicalSize = const Size(1080, 2340);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+      }
+      final c = AppearanceController(initial: initial);
+      await start(tester, folder: root.path, appearance: c);
+      await tap(tester, find.byTooltip('Réglages'));
+      await tap(tester, await reveal(tester, find.text('Apparence')));
+      return c;
+    }
+
+    TextStyle preview(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(const Key('apercu'))).style!;
+
+    testWidgets('Réglages ouvre l\'écran', (tester) async {
+      await open(tester);
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Apparence'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('Sombre : thème sombre et contrôleur', (tester) async {
+      final c = await open(tester);
+      await tap(tester, find.text('Sombre'));
+      expect(c.value.mode, ThemeMode.dark);
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+        ThemeMode.dark,
+      );
+      await stop(tester);
+    });
+
+    testWidgets('accent Bleu : couleur principale', (tester) async {
+      final c = await open(tester);
+      await tap(tester, find.bySemanticsLabel('Bleu'));
+      expect(c.value.accent, 'bleu');
+      final context = tester.element(find.byType(AppBar));
+      expect(Theme.of(context).colorScheme.primary, accentFor('bleu').light);
+      await stop(tester);
+    });
+
+    testWidgets('police Caveat : aperçu', (tester) async {
+      final c = await open(tester);
+      await tap(tester, find.text('Caveat'));
+      expect(c.value.font, 'caveat');
+      await reveal(tester, find.byKey(const Key('apercu')));
+      expect(preview(tester).fontFamily, 'Caveat');
+      await stop(tester);
+    });
+
+    testWidgets('curseur : taille, bornes et valeur annoncée', (tester) async {
+      final c = await open(tester);
+      final handle = tester.ensureSemantics();
+      await reveal(tester, find.byKey(const Key('apercu')));
+      expect(preview(tester).fontSize, 18);
+      await tester.drag(find.byType(Slider), const Offset(5000, 0));
+      await tester.pumpAndSettle();
+      expect(c.value.size, 26);
+      expect(preview(tester).fontSize, 26);
+      expect(find.semantics.byValue('26 points'), findsOneWidget);
+      await tester.drag(find.byType(Slider), const Offset(-5000, 0));
+      await tester.pumpAndSettle();
+      expect(c.value.size, 14);
+      expect(preview(tester).fontSize, 14);
+      handle.dispose();
+      await stop(tester);
+    });
+
+    testWidgets('chaque police dans sa famille, manuscrites signalées', (
+      tester,
+    ) async {
+      await open(tester);
+      for (final f in fonts) {
+        final name = await reveal(tester, find.text(f.name));
+        expect(name, findsOneWidget, reason: f.id);
+        expect(tester.widget<Text>(name).style?.fontFamily, f.family);
+      }
+      await reveal(tester, find.byKey(const Key('apercu')));
+      expect(find.textContaining('manuscrite'), findsNWidgets(4));
+      await stop(tester);
+    });
+
+    testWidgets('Rétablir remet les défauts', (tester) async {
+      final c = await open(
+        tester,
+        initial: const Appearance(
+          mode: ThemeMode.dark,
+          accent: 'rose',
+          font: 'kalam',
+          size: 24,
+        ),
+      );
+      await tap(tester, await reveal(tester, find.text('Rétablir')));
+      expect(c.value, const Appearance());
+      await stop(tester);
+    });
+
+    testWidgets('l\'aperçu a des accents et des chiffres', (tester) async {
+      await open(tester);
+      await reveal(tester, find.byKey(const Key('apercu')));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('apercu'))).data,
+        contains('Été à Noël, 12 345'),
+      );
+      await stop(tester);
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('360 px, échelle $scale : pas de débordement', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        for (final f in fonts) {
+          final c = await open(
+            tester,
+            initial: Appearance(font: f.id, size: 26),
+            phone: false,
+          );
+          expect(tester.takeException(), isNull, reason: f.id);
+          await tester.drag(find.byType(ListView), const Offset(0, -3000));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: f.id);
+          expect(c.value.font, f.id);
           await stop(tester);
         }
       });
