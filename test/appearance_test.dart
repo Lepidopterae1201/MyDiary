@@ -62,6 +62,26 @@ void main() {
     expect((await AppearanceController.load(prefs)).value.size, 18);
   });
 
+  test('taille enregistrée : entière et bornée seulement', () async {
+    for (final (stored, want) in [
+      ('18.7', 18.0),
+      ('14.3', 18.0),
+      ('NaN', 18.0),
+      ('-3', 18.0),
+      ('1e9', 18.0),
+      ('Infinity', 18.0),
+      ('22', 22.0),
+      ('22.0', 22.0),
+    ]) {
+      await prefs.setString('apparence.taille', stored);
+      expect(
+        (await AppearanceController.load(prefs)).value.size,
+        want,
+        reason: stored,
+      );
+    }
+  });
+
   test('set et reset notifient ; reset enregistre les défauts', () async {
     final c = await AppearanceController.load(prefs);
     var n = 0;

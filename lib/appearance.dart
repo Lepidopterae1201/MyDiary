@@ -106,6 +106,7 @@ class AppearanceController extends ChangeNotifier {
         font: fonts.any((f) => f.id == font) ? font! : d.font,
         size:
             size != null &&
+                size == size.roundToDouble() &&
                 size >= Appearance.minSize &&
                 size <= Appearance.maxSize
             ? size
