@@ -3461,7 +3461,10 @@ void main() {
       await tester.scrollUntilVisible(
         f,
         300,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
       );
       await tester.ensureVisible(f);
       await tester.pumpAndSettle();
@@ -3519,7 +3522,6 @@ void main() {
       final c = await open(tester);
       await tap(tester, find.text('Caveat'));
       expect(c.value.font, 'caveat');
-      await reveal(tester, find.byKey(const Key('apercu')));
       expect(preview(tester).fontFamily, 'Caveat');
       await stop(tester);
     });
@@ -3527,8 +3529,8 @@ void main() {
     testWidgets('curseur : taille, bornes et valeur annoncée', (tester) async {
       final c = await open(tester);
       final handle = tester.ensureSemantics();
-      await reveal(tester, find.byKey(const Key('apercu')));
       expect(preview(tester).fontSize, 18);
+      await reveal(tester, find.byType(Slider));
       await tester.drag(find.byType(Slider), const Offset(5000, 0));
       await tester.pumpAndSettle();
       expect(c.value.size, 26);
@@ -3551,8 +3553,11 @@ void main() {
         expect(name, findsOneWidget, reason: f.id);
         expect(tester.widget<Text>(name).style?.fontFamily, f.family);
       }
-      await reveal(tester, find.byKey(const Key('apercu')));
       expect(find.textContaining('manuscrite'), findsNWidgets(4));
+      expect(
+        find.text('manuscrite, moins confortable sur un long texte'),
+        findsNWidgets(4),
+      );
       await stop(tester);
     });
 
@@ -3571,9 +3576,62 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('aperçu épinglé : toujours à l\'écran et à jour', (
+      tester,
+    ) async {
+      final c = await open(tester);
+      const screen = Rect.fromLTWH(0, 0, 360, 780);
+      void visible(String why) {
+        final r = tester.getRect(find.byKey(const Key('apercu')));
+        expect(
+          screen.contains(r.topLeft) && screen.contains(r.bottomRight),
+          isTrue,
+          reason: '$why $r',
+        );
+      }
+
+      visible('départ');
+      await tap(tester, find.text('Sombre'));
+      visible('thème');
+      await tap(tester, find.bySemanticsLabel('Bleu'));
+      visible('accent');
+      await tap(tester, await reveal(tester, find.text('Caveat')));
+      visible('police');
+      expect(preview(tester).fontFamily, 'Caveat');
+      await tester.drag(find.byType(Slider), const Offset(5000, 0));
+      await tester.pumpAndSettle();
+      visible('taille');
+      expect(preview(tester).fontSize, 26);
+      expect(c.value.size, 26);
+      await stop(tester);
+    });
+
+    testWidgets('pastille accent : activable par l\'accessibilité', (
+      tester,
+    ) async {
+      final c = await open(tester);
+      final handle = tester.ensureSemantics();
+      tester.semantics.tap(find.semantics.byLabel('Bleu'));
+      await tester.pumpAndSettle();
+      expect(c.value.accent, 'bleu');
+      handle.dispose();
+      await stop(tester);
+    });
+
+    testWidgets('Rétablir inactif quand tout est par défaut', (tester) async {
+      final c = await open(tester);
+      final b = find.widgetWithText(OutlinedButton, 'Rétablir');
+      await reveal(tester, b);
+      expect(tester.widget<OutlinedButton>(b).onPressed, isNull);
+      await c.set(c.value.copyWith(mode: ThemeMode.dark));
+      await tester.pumpAndSettle();
+      await reveal(tester, b);
+      expect(tester.widget<OutlinedButton>(b).onPressed, isNotNull);
+      await stop(tester);
+    });
+
     testWidgets('l\'aperçu a des accents et des chiffres', (tester) async {
       await open(tester);
-      await reveal(tester, find.byKey(const Key('apercu')));
       expect(
         tester.widget<Text>(find.byKey(const Key('apercu'))).data,
         contains('Été à Noël, 12 345'),

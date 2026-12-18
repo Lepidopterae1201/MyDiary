@@ -21,6 +21,31 @@ class AppearanceScreen extends StatelessWidget {
     );
     return SettingsPage(
       title: 'Apparence',
+      header: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            // Borné : à la taille 26 la liste garde l'essentiel de l'écran.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 96),
+              child: SingleChildScrollView(
+                child: Text(
+                  'Été à Noël, 12 345 pas : « Quelle belle journée ! »',
+                  key: const Key('apercu'),
+                  style: TextStyle(
+                    fontFamily: font.family,
+                    fontSize: a.size,
+                    height: 1.7,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
       children: [
         heading('Thème'),
         Padding(
@@ -49,6 +74,7 @@ class AppearanceScreen extends StatelessWidget {
                   label: c.name,
                   button: true,
                   selected: c.id == a.accent,
+                  onTap: () => controller.set(a.copyWith(accent: c.id)),
                   child: ExcludeSemantics(
                     child: InkResponse(
                       onTap: () => controller.set(a.copyWith(accent: c.id)),
@@ -87,7 +113,11 @@ class AppearanceScreen extends StatelessWidget {
                 RadioListTile<String>(
                   value: f.id,
                   title: Text(f.name, style: TextStyle(fontFamily: f.family)),
-                  subtitle: f.handwritten ? const Text('manuscrite') : null,
+                  subtitle: f.handwritten
+                      ? const Text(
+                          'manuscrite, moins confortable sur un long texte',
+                        )
+                      : null,
                 ),
             ],
           ),
@@ -103,30 +133,11 @@ class AppearanceScreen extends StatelessWidget {
           onChanged: (v) => controller.set(a.copyWith(size: v)),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'Été à Noël, 12 345 pas dans la forêt : « Quelle belle '
-                'journée ! »',
-                key: const Key('apercu'),
-                style: TextStyle(
-                  fontFamily: font.family,
-                  fontSize: a.size,
-                  height: 1.7,
-                  color: scheme.onSurface,
-                ),
-              ),
-            ),
-          ),
-        ),
-        Padding(
           padding: const EdgeInsets.all(16),
           child: Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
-              onPressed: controller.reset,
+              onPressed: a == const Appearance() ? null : controller.reset,
               child: const Text('Rétablir'),
             ),
           ),

@@ -219,12 +219,16 @@ class SettingsPage extends StatelessWidget {
     required this.children,
     this.actions = const [],
     this.message,
+    this.header,
   });
 
   final String title;
   final List<Widget> children;
   final List<Widget> actions;
   final String? message;
+
+  /// Fixe au-dessus de la liste.
+  final Widget? header;
 
   @override
   Widget build(BuildContext context) {
@@ -242,17 +246,24 @@ class SettingsPage extends StatelessWidget {
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: contentWidth),
-              child: ListView(
+              child: Column(
                 children: [
-                  if (message != null)
-                    Semantics(
-                      liveRegion: true,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(message),
-                      ),
+                  ?header,
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        if (message != null)
+                          Semantics(
+                            liveRegion: true,
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(message),
+                            ),
+                          ),
+                        ...children,
+                      ],
                     ),
-                  ...children,
+                  ),
                 ],
               ),
             ),
