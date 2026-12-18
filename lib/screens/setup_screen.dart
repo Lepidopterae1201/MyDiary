@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:local_auth_android/local_auth_android.dart';
@@ -10,14 +11,19 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../backup.dart';
 import '../lock.dart';
+import '../reminder.dart';
 
 const _key = 'journal';
 const _backupDate = 'derniere_sauvegarde';
 const _backupDir = 'dossier_sauvegardes';
 const _lock = 'verrou';
+const _remindActive = 'rappel.actif';
+const _remindMinutes = 'rappel.minutes';
+const _remindId = 1;
 const _window = MethodChannel('mydiary/fenetre');
 
 /// Le fichier du code de l'appli, sur PC.
@@ -43,6 +49,9 @@ String? archivePath(Uri uri) {
     _ => '/storage/$volume/$rest',
   };
 }
+
+/// `grantedInexact` : notifications permises, alarmes exactes refusées.
+enum ReminderPermission { granted, grantedInexact, denied }
 
 /// Ce qui dépend de la plateforme, remplacé dans les tests.
 class Device {
@@ -176,6 +185,76 @@ class Device {
       return false;
     }
   }
+
+  /// Le rappel du soir n'existe que sur Android.
+  bool get canRemind => Platform.isAndroid;
+
+  final _notifications = FlutterLocalNotificationsPlugin();
+
+  AndroidFlutterLocalNotificationsPlugin? get _android => _notifications
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+
+  Future<ReminderSettings> reminderSettings() async {
+    final prefs = SharedPreferencesAsync();
+    final minutes = int.tryParse(await prefs.getString(_remindMinutes) ?? '');
+    return ReminderSettings(
+      enabled: await prefs.getBool(_remindActive) ?? false,
+      minutes: minutes != null && minutes >= 0 && minutes < 1440
+          ? minutes
+          : defaultReminderMinutes,
+    );
+  }
+
+  Future<void> saveReminderSettings(ReminderSettings s) async {
+    final prefs = SharedPreferencesAsync();
+    await prefs.setBool(_remindActive, s.enabled);
+    await prefs.setString(_remindMinutes, '${s.minutes}');
+  }
+
+  Future<void> initReminders() => _notifications.initialize(
+    settings: const InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    ),
+  );
+
+  Future<ReminderPermission> requestReminderPermission() async {
+    final android = _android;
+    if (android == null) return ReminderPermission.denied;
+    if (await android.requestNotificationsPermission() != true) {
+      return ReminderPermission.denied;
+    }
+    if (await android.canScheduleExactNotifications() != true) {
+      await android.requestExactAlarmsPermission();
+    }
+    return await android.canScheduleExactNotifications() == true
+        ? ReminderPermission.granted
+        : ReminderPermission.grantedInexact;
+  }
+
+  Future<void> scheduleReminder(DateTime at) async {
+    final exact = await _android?.canScheduleExactNotifications() == true;
+    await _notifications.zonedSchedule(
+      id: _remindId,
+      title: 'MyDiary',
+      body: 'Un mot sur votre journée ?',
+      // Depuis l'instant UTC : pas besoin de base de fuseaux horaires.
+      scheduledDate: tz.TZDateTime.from(at.toUtc(), tz.UTC),
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'rappel_du_soir',
+          'Rappel du soir',
+          channelDescription: 'Un rappel quotidien pour écrire dans le journal',
+        ),
+      ),
+      androidScheduleMode: exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
+  Future<void> cancelReminder() => _notifications.cancel(id: _remindId);
 
   /// Android : rien dans les applis récentes ni les captures d'écran.
   Future<void> setSecureScreen(bool on) async {

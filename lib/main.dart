@@ -16,6 +16,7 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = Device();
+  if (device.canRemind) await device.initReminders();
   final support = await getApplicationSupportDirectory();
   runApp(
     MyDiaryApp(
