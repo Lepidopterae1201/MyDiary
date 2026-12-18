@@ -43,6 +43,28 @@ File? localImage(String dir, Uri uri) {
   }
 }
 
+/// Le Markdown dans la police et la taille choisies ; titres proportionnels
+/// (inchangés à 18).
+MarkdownStyleSheet _proseSheet(BuildContext context, fm.ThemeData base) {
+  final prose = proseStyle(context);
+  final sheet = MarkdownStyleSheet.fromTheme(base);
+  final scale = (prose.fontSize ?? 18) / 18;
+  TextStyle? head(TextStyle? s) => s?.copyWith(
+    fontFamily: prose.fontFamily,
+    fontSize: s.fontSize == null ? null : s.fontSize! * scale,
+  );
+  return sheet.copyWith(
+    p: prose,
+    listBullet: prose,
+    h1: head(sheet.h1),
+    h2: head(sheet.h2),
+    h3: head(sheet.h3),
+    h4: head(sheet.h4),
+    h5: head(sheet.h5),
+    h6: head(sheet.h6),
+  );
+}
+
 class ReadScreen extends StatefulWidget {
   const ReadScreen({
     super.key,
@@ -415,9 +437,7 @@ class _ReadScreenState extends State<ReadScreen> {
             data: text,
             // Un journal s'écrit ligne à ligne : chaque retour est gardé.
             softLineBreak: true,
-            styleSheet: MarkdownStyleSheet.fromTheme(
-              fm.Theme.of(inner),
-            ).copyWith(p: proseStyle(context), listBullet: proseStyle(context)),
+            styleSheet: _proseSheet(context, fm.Theme.of(inner)),
             imageBuilder: (uri, title, alt) =>
                 _image(context, localImage(dir, uri), alt),
           ),

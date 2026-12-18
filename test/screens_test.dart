@@ -3375,6 +3375,40 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('lecture : les titres suivent police et taille', (
+      tester,
+    ) async {
+      write(
+        path,
+        '---\nhumeur: 4\n---\nCorps\n\n# H1\n\n## H2\n\n### H3\n\n#### H4\n',
+      );
+      final c = AppearanceController();
+      await start(tester, folder: root.path, appearance: c);
+      await tap(tester, find.textContaining('Corps').first);
+      TextStyle h(String t) => bodies(tester, t, MarkdownBody).single;
+      // Valeurs d'avant la personnalisation, pour la taille 18.
+      expect(
+        [
+          for (final t in ['H1', 'H2', 'H3', 'H4']) h(t).fontSize,
+        ],
+        [24.0, 22.0, 16.0, 16.0],
+      );
+      await c.set(c.value.copyWith(font: 'caveat', size: 26));
+      await tester.pumpAndSettle();
+      for (final t in ['H1', 'H2', 'H3', 'H4']) {
+        expect(h(t).fontFamily, 'Caveat', reason: t);
+      }
+      // h3 et h4 sont plus petits que le corps par défaut (16 pour 18).
+      for (final t in ['H1', 'H2']) {
+        expect(h(t).fontSize!, greaterThan(26), reason: t);
+      }
+      expect(h('H3').fontSize, closeTo(16 * 26 / 18, 0.01));
+      await c.set(c.value.copyWith(font: 'lora'));
+      await tester.pumpAndSettle();
+      expect(h('H2').fontFamily, 'Lora');
+      await stop(tester);
+    });
+
     testWidgets('éditeur et conflit suivent la taille choisie', (tester) async {
       write(path, mine);
       write(
