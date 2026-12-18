@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:my_diary/appearance.dart';
 import 'package:my_diary/backup.dart';
 import 'package:my_diary/drafts.dart';
 import 'package:my_diary/entry.dart';
@@ -181,6 +182,7 @@ void main() {
     WidgetTester tester, {
     String? folder,
     JournalStore Function(Directory) openStore = SyncStore.new,
+    AppearanceController? appearance,
   }) async {
     // Créé ici : hors de la zone du test, sa file d'attente n'avance pas.
     index = JournalIndex(NativeDatabase.memory());
@@ -191,6 +193,7 @@ void main() {
         drafts: Drafts(File(p.join(tmp.path, 'brouillon.json'))),
         folder: folder,
         openStore: openStore,
+        appearance: appearance,
       ),
     );
     await tester.pumpAndSettle();
@@ -3312,5 +3315,107 @@ void main() {
       expect(find.textContaining('illisible'), findsOneWidget);
       await stop(tester);
     }, skip: Platform.isWindows);
+  });
+
+  group('apparence', () {
+    const mine = '---\nhumeur: 4\n---\nÉcrit sur le PC.';
+    const theirs = '---\nhumeur: 2\n---\nÉcrit sur le téléphone.';
+    const path = '2026/12/2026-12-16-213045.md';
+
+    /// Style effectif (hérité compris) des morceaux de texte contenant [text].
+    List<TextStyle> bodies(WidgetTester tester, String text, [Type? inside]) {
+      final found = <TextStyle>[];
+      void walk(InlineSpan span, TextStyle style) {
+        if (span is! TextSpan) return;
+        final own = span.style == null ? style : style.merge(span.style);
+        if (span.text?.contains(text) ?? false) found.add(own);
+        span.children?.forEach((c) => walk(c, own));
+      }
+
+      for (final r in tester.widgetList<RichText>(
+        find.descendant(
+          of: inside == null
+              ? find.byType(Navigator).last
+              : find.byType(inside),
+          matching: find.byType(RichText),
+        ),
+      )) {
+        walk(r.text, const TextStyle());
+      }
+      return found;
+    }
+
+    testWidgets('lecture : police, taille et mode choisis, en direct', (
+      tester,
+    ) async {
+      write(path, '---\nhumeur: 4\n---\nUne **belle** *journée*.\n\n# Titre\n');
+      final c = AppearanceController(
+        initial: const Appearance(
+          font: 'caveat',
+          size: 24,
+          mode: ThemeMode.dark,
+        ),
+      );
+      await start(tester, folder: root.path, appearance: c);
+      await tap(tester, find.textContaining('belle'));
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+        ThemeMode.dark,
+      );
+      var style = bodies(tester, 'journée', MarkdownBody).single;
+      expect(style.fontFamily, 'Caveat');
+      expect(style.fontSize, 24);
+
+      await c.set(c.value.copyWith(font: 'lora', size: 20));
+      await tester.pumpAndSettle();
+      style = bodies(tester, 'journée', MarkdownBody).single;
+      expect(style.fontFamily, 'Lora');
+      expect(style.fontSize, 20);
+      expect(tester.takeException(), isNull);
+      await stop(tester);
+    });
+
+    testWidgets('éditeur et conflit suivent la taille choisie', (tester) async {
+      write(path, mine);
+      write(
+        '2026/12/2026-12-16-213045.sync-conflict-20261217-101500-ABC2DEF.md',
+        theirs,
+      );
+      final c = AppearanceController(
+        initial: const Appearance(font: 'kalam', size: 22),
+      );
+      await start(tester, folder: root.path, appearance: c);
+      await tap(tester, find.text('Voir'));
+      expect(bodies(tester, 'Écrit sur le téléphone.').single.fontSize, 22);
+      await tap(tester, find.byTooltip('Retour'));
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      final field = tester
+          .widgetList<EditableText>(find.byType(EditableText))
+          .where(
+            (e) => e.style.fontFamily == 'Kalam' && e.style.fontSize == 22,
+          );
+      expect(field, isNotEmpty);
+      await stop(tester);
+    });
+
+    for (final size in [14.0, 26.0]) {
+      testWidgets('taille $size à 360 px sans débordement', (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        write(path, '---\nhumeur: 4\n---\n${'Une **belle** *journée*. ' * 20}');
+        for (final f in fonts) {
+          final c = AppearanceController(
+            initial: Appearance(font: f.id, size: size),
+          );
+          await start(tester, folder: root.path, appearance: c);
+          await tap(tester, find.textContaining('belle').first);
+          await tap(tester, find.byTooltip('Modifier'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: f.id);
+          await stop(tester);
+        }
+      });
+    }
   });
 }
