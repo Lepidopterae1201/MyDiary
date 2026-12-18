@@ -62,6 +62,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   drift_dev: ^2.36.0
   build_runner: ^2.17.2
+  shared_preferences_platform_interface: ^2.4.2
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -77,6 +78,12 @@ flutter:
   assets:
     - assets/fonts/OFL-Literata.txt
     - assets/fonts/OFL-SourceSans3.txt
+    - assets/fonts/OFL-AtkinsonHyperlegible.txt
+    - assets/fonts/OFL-Lora.txt
+    - assets/fonts/OFL-Caveat.txt
+    - assets/fonts/OFL-Kalam.txt
+    - assets/fonts/OFL-PatrickHand.txt
+    - assets/fonts/OFL-ShantellSans.txt
   fonts:
     - family: Literata
       fonts:
@@ -86,6 +93,28 @@ flutter:
     - family: SourceSans3
       fonts:
         - asset: assets/fonts/SourceSans3.ttf
+    - family: AtkinsonHyperlegible
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegible.ttf
+        - asset: assets/fonts/AtkinsonHyperlegible-Italic.ttf
+          style: italic
+    - family: Lora
+      fonts:
+        - asset: assets/fonts/Lora.ttf
+        - asset: assets/fonts/Lora-Italic.ttf
+          style: italic
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/Caveat.ttf
+    - family: Kalam
+      fonts:
+        - asset: assets/fonts/Kalam.ttf
+    - family: PatrickHand
+      fonts:
+        - asset: assets/fonts/PatrickHand.ttf
+    - family: ShantellSans
+      fonts:
+        - asset: assets/fonts/ShantellSans.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:
