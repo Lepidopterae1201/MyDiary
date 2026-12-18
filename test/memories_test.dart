@@ -45,17 +45,45 @@ void main() {
   });
 
   test('29 février', () {
-    final rows = [row('2024-02-29'), row('2025-02-28')];
-    expect(shape(memoriesFor(rows, DateTime(2024, 2, 29), today)), [
-      (2025, 1),
-      (2024, 1),
-    ]);
-    expect(shape(memoriesFor(rows, DateTime(2026, 2, 28), today)), [(2025, 1)]);
+    final leap29 = row('2024-02-29');
+    final leap28 = row('2024-02-28');
+    final plain28 = row('2025-02-28');
+    final rows = [leap29, leap28, plain28];
+    final m29 = memoriesFor(rows, DateTime(2024, 2, 29), today);
+    expect(
+      [for (final y in m29) y.entries],
+      [
+        [plain28],
+        [leap29],
+      ],
+    );
+    final m28 = memoriesFor(rows, DateTime(2026, 2, 28), today);
+    expect(
+      [for (final y in m28) y.entries],
+      [
+        [plain28],
+        [leap28],
+      ],
+    );
   });
 
   test('dates invalides ignorées', () {
-    final rows = ['', '2025-12', '2025-02-30', '2025-1x-18'].map(row).toList();
+    final rows = ['', '2025-12', '2025-1x-18'].map(row).toList();
     expect(memoriesFor(rows, DateTime(2026, 2, 28), today), isEmpty);
+    // 2025-02-30 se normalise au 2 mars : ne doit pas apparaître ce jour-là.
+    expect(
+      memoriesFor([row('2025-02-30')], DateTime(2026, 3, 2), today),
+      isEmpty,
+    );
+  });
+
+  test('année postérieure à celle d\'aujourd\'hui ignorée', () {
+    final m = memoriesFor(
+      [row('2027-12-18'), row('2025-12-18')],
+      DateTime(2026, 12, 18),
+      today,
+    );
+    expect(shape(m), [(2025, 1)]);
   });
 
   test('aucune entrée à cette date', () {
