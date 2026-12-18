@@ -23,6 +23,7 @@ class MemoriesScreen extends StatefulWidget {
     required this.device,
     required this.index,
     required this.onChanged,
+    this.today,
   });
 
   final JournalStore store;
@@ -31,13 +32,16 @@ class MemoriesScreen extends StatefulWidget {
   final JournalIndex index;
   final Future<void> Function() onChanged;
 
+  /// Le jour d'aujourd'hui ; la date du jour par défaut (injectable pour les tests).
+  final DateTime? today;
+
   @override
   State<MemoriesScreen> createState() => _MemoriesScreenState();
 }
 
 class _MemoriesScreenState extends State<MemoriesScreen> {
   late final Stream<List<IndexedEntry>> _entries = widget.index.watchEntries();
-  final _today = DateTime.now();
+  late final _today = widget.today ?? DateTime.now();
   late DateTime _day = DateTime(_today.year, _today.month, _today.day);
   bool _opening = false;
 
