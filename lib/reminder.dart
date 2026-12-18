@@ -1,6 +1,9 @@
 import 'journal_index.dart';
 import 'screens/setup_screen.dart';
 
+const reminderTitle = 'MyDiary';
+const reminderBody = 'Et si vous écriviez quelques lignes ce soir ?';
+
 const defaultReminderMinutes = 21 * 60;
 
 class ReminderSettings {
@@ -64,10 +67,16 @@ Future<void> refreshReminder(Device device, List<IndexedEntry> rows) async {
         now: now,
         minutes: settings.minutes,
         // Une date illisible ne peut pas être égale à une date réelle.
-        entryToday: rows.any((r) => r.date.startsWith(key)),
+        entryToday: rows.any((r) => _isDay(r.date, key)),
       ),
     );
   } catch (_) {
     // Un rappel manqué ne doit jamais gêner le journal.
   }
 }
+
+/// [date] (ISO 8601) tombe le jour [key] ; `2026-12-18garbage` non.
+bool _isDay(String date, String key) =>
+    date.length >= 10 &&
+    date.substring(0, 10) == key &&
+    (date.length == 10 || 'T '.contains(date[10]));

@@ -127,14 +127,28 @@ void main() {
       final d = await run([row('2026-12-17T23:59:00'), row('2026-12-19')]);
       expect(d.scheduled, [DateTime(2026, 12, 18, 21)]);
     });
+    test('date complète avec heure et décalage : compte', () async {
+      final d = await run([row('2026-12-18T21:30:45+01:00')]);
+      expect(d.scheduled, [DateTime(2026, 12, 19, 21)]);
+    });
     test('dates illisibles : sans effet', () async {
-      final d = await run([row(''), row('2026-12'), row('2026-02-30')]);
+      final d = await run([
+        row(''),
+        row('2026-12'),
+        row('2026-02-30'),
+        row('2026-12-18garbage'),
+      ]);
       expect(d.scheduled, [DateTime(2026, 12, 18, 21)]);
     });
     test('erreur de plateforme avalée', () async {
       final d = await run([], failure: StateError('boum'));
       expect(d.scheduled, isEmpty);
     });
+  });
+
+  test('texte de la notification', () {
+    expect(reminderTitle, 'MyDiary');
+    expect(reminderBody, 'Et si vous écriviez quelques lignes ce soir ?');
   });
 
   group('réglages', () {
@@ -162,6 +176,10 @@ void main() {
       const s = ReminderSettings(enabled: true, minutes: 450);
       await Device().saveReminderSettings(s);
       expect(await Device().reminderSettings(), s);
+    });
+    test('type erroné pour rappel.actif : désactivé', () async {
+      await prefs.setString('rappel.actif', 'oui');
+      expect((await Device().reminderSettings()).enabled, isFalse);
     });
     test('minutes invalides : 1260', () async {
       for (final bad in ['abc', '5000', '-3']) {

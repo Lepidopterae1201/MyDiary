@@ -198,9 +198,11 @@ class Device {
 
   Future<ReminderSettings> reminderSettings() async {
     final prefs = SharedPreferencesAsync();
+    // Une valeur de mauvais type est ignorée, comme des minutes illisibles.
+    final active = await prefs.getBool(_remindActive).catchError((_) => null);
     final minutes = int.tryParse(await prefs.getString(_remindMinutes) ?? '');
     return ReminderSettings(
-      enabled: await prefs.getBool(_remindActive) ?? false,
+      enabled: active ?? false,
       minutes: minutes != null && minutes >= 0 && minutes < 1440
           ? minutes
           : defaultReminderMinutes,
@@ -220,6 +222,7 @@ class Device {
   );
 
   Future<ReminderPermission> requestReminderPermission() async {
+    if (!canRemind) return ReminderPermission.denied;
     final android = _android;
     if (android == null) return ReminderPermission.denied;
     if (await android.requestNotificationsPermission() != true) {
@@ -234,11 +237,12 @@ class Device {
   }
 
   Future<void> scheduleReminder(DateTime at) async {
+    if (!canRemind) return;
     final exact = await _android?.canScheduleExactNotifications() == true;
     await _notifications.zonedSchedule(
       id: _remindId,
-      title: 'MyDiary',
-      body: 'Un mot sur votre journée ?',
+      title: reminderTitle,
+      body: reminderBody,
       // Depuis l'instant UTC : pas besoin de base de fuseaux horaires.
       scheduledDate: tz.TZDateTime.from(at.toUtc(), tz.UTC),
       notificationDetails: const NotificationDetails(
@@ -254,7 +258,9 @@ class Device {
     );
   }
 
-  Future<void> cancelReminder() => _notifications.cancel(id: _remindId);
+  Future<void> cancelReminder() async {
+    if (canRemind) await _notifications.cancel(id: _remindId);
+  }
 
   /// Android : rien dans les applis récentes ni les captures d'écran.
   Future<void> setSecureScreen(bool on) async {
