@@ -135,6 +135,11 @@ peut varier de quelques minutes. Le rappel est recalculé à chaque
 synchronisation de la liste : une entrée arrivée par Syncthing ne le fait taire
 qu'à la prochaine ouverture ou au prochain retour dans l'appli.
 
+La notification se répète chaque jour : un soir ignoré n'arrête pas les
+suivants. Ouvrir l'appli après avoir écrit fait taire le jour même. L'heure est
+programmée en UTC : après un changement d'heure, elle peut avoir une heure de
+décalage jusqu'à la prochaine ouverture de l'appli.
+
 ## Raccourcis
 
 `Ctrl+S` enregistre, `Échap` revient en arrière, `Ctrl+L` verrouille (si le

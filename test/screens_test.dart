@@ -78,6 +78,8 @@ class FakeDevice extends Device {
   final scheduled = <DateTime>[];
   int cancels = 0;
   int permissionAsks = 0;
+  bool notifications = true;
+  bool exact = true;
 
   @override
   bool get canRemind => remindable;
@@ -91,6 +93,10 @@ class FakeDevice extends Device {
     return permission;
   }
 
+  @override
+  Future<bool> notificationsAllowed() async => notifications;
+  @override
+  Future<bool> canScheduleExactReminders() async => exact;
   @override
   Future<void> scheduleReminder(DateTime at) async => scheduled.add(at);
   @override
@@ -3842,6 +3848,38 @@ void main() {
       expect(tester.widget<SwitchListTile>(toggle()).value, isTrue);
       expect(find.textContaining('quelques minutes'), findsOneWidget);
       expect(device.scheduled.last, today21);
+      await stop(tester);
+    });
+
+    testWidgets('notifications révoquées : la note le dit', (tester) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      device.notifications = false;
+      await openSettings(tester);
+      expect(tester.widget<SwitchListTile>(toggle()).value, isTrue);
+      expect(
+        find.text(
+          'Notifications refusées : autorisez-les dans les réglages d\'Android',
+        ),
+        findsOneWidget,
+      );
+      await stop(tester);
+    });
+
+    testWidgets('alarmes exactes coupées : la note revient à la réouverture', (
+      tester,
+    ) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      device.exact = false;
+      await openSettings(tester);
+      expect(find.textContaining('quelques minutes'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('tout autorisé : aucune note', (tester) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      await openSettings(tester);
+      expect(find.textContaining('quelques minutes'), findsNothing);
+      expect(find.textContaining('Notifications refusées'), findsNothing);
       await stop(tester);
     });
 

@@ -46,6 +46,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   DateTime? _last;
   String? _folder;
   bool _lock = false;
+  static const _inexactNote =
+      'Alarmes exactes non autorisées : l\'heure peut varier de '
+      'quelques minutes.';
   ReminderSettings _reminder = const ReminderSettings();
   String? _reminderNote;
 
@@ -60,8 +63,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final folder = await widget.device.backupFolder();
     final lock = await widget.device.lockEnabled();
     final reminder = await widget.device.reminderSettings();
+    String? note;
+    if (reminder.enabled && widget.device.canRemind) {
+      if (!await widget.device.notificationsAllowed()) {
+        note =
+            'Notifications refusées : autorisez-les dans les réglages '
+            'd\'Android';
+      } else if (!await widget.device.canScheduleExactReminders()) {
+        note = _inexactNote;
+      }
+    }
     if (mounted) {
       setState(() {
+        _reminderNote = note;
         _reminder = reminder;
         _last = date;
         _folder = folder;
@@ -100,10 +114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     await _saveReminder(
       ReminderSettings(enabled: true, minutes: _reminder.minutes),
-      permission == ReminderPermission.grantedInexact
-          ? 'Alarmes exactes non autorisées : l\'heure peut varier de '
-                'quelques minutes.'
-          : null,
+      permission == ReminderPermission.grantedInexact ? _inexactNote : null,
     );
   }
 

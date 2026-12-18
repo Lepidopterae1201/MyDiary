@@ -25,7 +25,7 @@ Date : 2026-12-18. Références : cahier des charges (« Rappels quotidiens rég
 
 ## Comportement
 
-- Une notification par jour est programmée (pas un répétition) : « MyDiary » / « Et si vous écriviez quelques lignes ce soir ? » **(proposé)**. Toucher la notification ouvre l'appli.
+- Une notification est programmée et se répète chaque jour à la même heure ; chaque enregistrement, reprise ou synchro la remplace (identifiant fixe), par la première occurrence de demain si une entrée est déjà datée du jour : « MyDiary » / « Et si vous écriviez quelques lignes ce soir ? » **(proposé)**. Toucher la notification ouvre l'appli.
 - Date du prochain rappel, calculée par une fonction pure à partir de l'heure choisie, de l'instant présent et de « une entrée existe pour aujourd'hui » : s'il y a déjà une entrée aujourd'hui, ou si l'heure d'aujourd'hui est passée → demain à l'heure choisie ; sinon aujourd'hui à l'heure choisie.
 - « Une entrée existe aujourd'hui » : une ligne de l'index dont le jour (10 premiers caractères de `date`, comme les statistiques) est la date locale d'aujourd'hui.
 - Reprogrammé à : l'ouverture de l'appli, le retour au premier plan, l'enregistrement d'une entrée, la fin d'une synchronisation de l'index, le changement de réglage. Désactiver le rappel annule la notification programmée.

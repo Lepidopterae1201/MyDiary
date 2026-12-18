@@ -1,3 +1,4 @@
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_diary/journal_index.dart';
 import 'package:my_diary/reminder.dart';
@@ -144,6 +145,10 @@ void main() {
       final d = await run([], failure: StateError('boum'));
       expect(d.scheduled, isEmpty);
     });
+  });
+
+  test('le rappel se répète chaque jour à la même heure', () {
+    expect(reminderRepeat, DateTimeComponents.time);
   });
 
   test('texte de la notification', () {

@@ -53,6 +53,9 @@ String? archivePath(Uri uri) {
 /// `grantedInexact` : notifications permises, alarmes exactes refusées.
 enum ReminderPermission { granted, grantedInexact, denied }
 
+/// Répétition quotidienne : un soir ignoré n'arrête pas les suivants.
+const reminderRepeat = DateTimeComponents.time;
+
 /// Ce qui dépend de la plateforme, remplacé dans les tests.
 class Device {
   Future<bool> hasAccess() async =>
@@ -236,6 +239,26 @@ class Device {
         : ReminderPermission.grantedInexact;
   }
 
+  /// Vrai hors Android, ou si l'état est illisible.
+  Future<bool> notificationsAllowed() async {
+    if (!canRemind) return true;
+    try {
+      return await _android?.areNotificationsEnabled() ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Vrai hors Android, ou si l'état est illisible.
+  Future<bool> canScheduleExactReminders() async {
+    if (!canRemind) return true;
+    try {
+      return await _android?.canScheduleExactNotifications() ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<void> scheduleReminder(DateTime at) async {
     if (!canRemind) return;
     final exact = await _android?.canScheduleExactNotifications() == true;
@@ -252,6 +275,7 @@ class Device {
           channelDescription: 'Un rappel quotidien pour écrire dans le journal',
         ),
       ),
+      matchDateTimeComponents: reminderRepeat,
       androidScheduleMode: exact
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle,
