@@ -125,6 +125,16 @@ Réglages > Apparence : thème (système, clair, sombre), couleur, taille du tex
 Ces réglages sont propres à chaque appareil : ils ne sont ni synchronisés ni
 sauvegardés. « Rétablir » revient aux valeurs d'origine.
 
+## Rappel du soir
+
+Réglages > Rappel du soir : une notification chaque soir à l'heure choisie
+(21:00 par défaut), qui se tait si une entrée est déjà datée du jour. Disponible
+sur le téléphone seulement. L'activation demande l'autorisation d'afficher des
+notifications puis celle des alarmes exactes ; sans cette dernière, l'heure
+peut varier de quelques minutes. Le rappel est recalculé à chaque
+synchronisation de la liste : une entrée arrivée par Syncthing ne le fait taire
+qu'à la prochaine ouverture ou au prochain retour dans l'appli.
+
 ## Raccourcis
 
 `Ctrl+S` enregistre, `Échap` revient en arrière, `Ctrl+L` verrouille (si le

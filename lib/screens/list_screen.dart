@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../backup.dart';
 import '../drafts.dart';
 import '../journal_index.dart';
+import '../reminder.dart';
 import '../journal_store.dart';
 import '../search.dart';
 import '../widgets.dart';
@@ -128,6 +129,7 @@ class _ListScreenState extends State<ListScreen> {
           root: widget.store.root,
           onChoose: widget.onChoose,
           onOpen: widget.onOpen,
+          onRemind: _remind,
         ),
       ),
     );
@@ -260,6 +262,14 @@ class _ListScreenState extends State<ListScreen> {
     super.dispose();
   }
 
+  Future<void> _remind() async {
+    try {
+      await refreshReminder(widget.device, await widget.index.entries());
+    } catch (_) {
+      // Un rappel manqué ne doit jamais gêner le journal.
+    }
+  }
+
   /// [ask] : réclamer l'autorisation, seulement sur une action de l'auteur.
   Future<void> _sync({bool ask = false}) async {
     String? error;
@@ -272,6 +282,8 @@ class _ListScreenState extends State<ListScreen> {
       if (granted) {
         await widget.index.sync(widget.store);
         _conflicts = widget.store.listConflicts();
+        // Après la synchro seulement : un index vide programmerait à tort.
+        await _remind();
       } else {
         error = 'Accès aux fichiers non autorisé.';
       }
