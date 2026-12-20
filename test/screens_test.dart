@@ -348,6 +348,29 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('spoilers : texte et image cachés jusqu\'au toucher', (
+    tester,
+  ) async {
+    write('2026/12/a/x.png', 'x');
+    write(
+      '2026/12/a.md',
+      'avant ||le secret|| après\n\n![spoiler : fin](a/x.png)\n',
+    );
+    await start(tester, folder: root.path);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Spoiler'), findsNWidgets(2));
+    expect(find.textContaining('||', findRichText: true), findsNothing);
+    await tester.tap(find.text('Spoiler').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Spoiler'), findsOneWidget);
+    await tester.tap(find.text('Spoiler'));
+    await tester.pumpAndSettle();
+    expect(find.text('Spoiler'), findsNothing);
+    await stop(tester);
+  });
+
   testWidgets('image http non chargée', (tester) async {
     File(p.join(tmp.path, 'dehors.png')).writeAsStringSync('x');
     write('2026/12/a/ok é.png', 'x');

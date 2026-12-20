@@ -8,6 +8,7 @@ import 'package:flutter/material.dart' as fm;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -438,6 +439,9 @@ class _ReadScreenState extends State<ReadScreen> {
             // Un journal s'écrit ligne à ligne : chaque retour est gardé.
             softLineBreak: true,
             styleSheet: _proseSheet(context, fm.Theme.of(inner)),
+            inlineSyntaxes: [_SpoilerSyntax()],
+            // shortcut: le texte caché est brut (pas de gras dedans), à revoir si besoin.
+            builders: {'spoiler': _SpoilerBuilder(prose: proseStyle(context))},
             imageBuilder: (uri, title, alt) =>
                 _image(context, localImage(dir, uri), alt),
           ),
@@ -486,7 +490,7 @@ class _ReadScreenState extends State<ReadScreen> {
   Widget _image(BuildContext context, File? file, String? alt, {BoxFit? fit}) {
     final missing = Text('[image non affichée : ${alt ?? ''}]');
     if (file == null) return missing;
-    return Image.file(
+    final image = Image.file(
       file,
       fit: fit,
       // Une photo en pleine taille peut saturer la mémoire.
@@ -497,6 +501,7 @@ class _ReadScreenState extends State<ReadScreen> {
       semanticLabel: alt,
       errorBuilder: (_, _, _) => missing,
     );
+    return isSpoilerAlt(alt) ? SpoilerCover(child: image) : image;
   }
 
   Widget _thumbnail(BuildContext context, String dir, String alt, String src) {
@@ -524,6 +529,79 @@ class _ReadScreenState extends State<ReadScreen> {
           ),
         ),
         child: image,
+      ),
+    );
+  }
+}
+
+/// Une image dont le texte alt commence par « spoiler » est cachée jusqu'au
+/// toucher : `![spoiler : la fin](photo.jpg)`.
+bool isSpoilerAlt(String? alt) =>
+    alt != null && alt.trimLeft().toLowerCase().startsWith('spoiler');
+
+/// `||texte||` : texte caché jusqu'au toucher, lisible tel quel hors de l'appli.
+class _SpoilerSyntax extends md.InlineSyntax {
+  _SpoilerSyntax() : super(r'\|\|(.+?)\|\|');
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.text('spoiler', match[1]!));
+    return true;
+  }
+}
+
+class _SpoilerBuilder extends MarkdownElementBuilder {
+  _SpoilerBuilder({required this.prose});
+  final TextStyle prose;
+  @override
+  Widget visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) => SpoilerCover(
+    child: Text(element.textContent, style: preferredStyle ?? prose),
+  );
+}
+
+/// Cache [child] sous un voile ; un toucher le montre ou le recache.
+class SpoilerCover extends StatefulWidget {
+  const SpoilerCover({super.key, required this.child});
+  final Widget child;
+  @override
+  State<SpoilerCover> createState() => _SpoilerCoverState();
+}
+
+class _SpoilerCoverState extends State<SpoilerCover> {
+  bool _shown = false;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: _shown
+          ? 'Spoiler affiché, toucher pour cacher'
+          : 'Spoiler caché, toucher pour afficher',
+      excludeSemantics: !_shown,
+      child: GestureDetector(
+        onTap: () => setState(() => _shown = !_shown),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Opacity(opacity: _shown ? 1 : 0, child: widget.child),
+            if (!_shown)
+              Positioned.fill(
+                child: ColoredBox(
+                  color: scheme.onSurfaceVariant,
+                  child: Center(
+                    child: Text(
+                      'Spoiler',
+                      style: TextStyle(color: scheme.surface, fontSize: 12),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
