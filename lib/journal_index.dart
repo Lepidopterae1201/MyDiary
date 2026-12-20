@@ -56,9 +56,8 @@ class IndexedEntries extends Table {
   BoolColumn get favorite => boolean()();
 
   /// Valeurs des suivis : nombres ou textes.
-  TextColumn get trackers => text()
-      .map(const TrackersConverter())
-      .withDefault(const Constant('{}'))();
+  TextColumn get trackers =>
+      text().map(const TrackersConverter()).withDefault(const Constant('{}'))();
 
   @override
   Set<Column> get primaryKey => {path};
@@ -161,6 +160,9 @@ class JournalIndex extends _$JournalIndex {
       }
     });
   }
+
+  /// Lecture unique, sans ordre.
+  Future<List<IndexedEntry>> entries() => select(indexedEntries).get();
 
   /// Date décroissante. Triée ici : les décalages horaires diffèrent, et
   /// SQLite ne lit pas toutes les formes ISO 8601 que Dart accepte.

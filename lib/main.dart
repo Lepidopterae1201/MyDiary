@@ -16,6 +16,13 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = Device();
+  if (device.canRemind) {
+    try {
+      await device.initReminders();
+    } catch (_) {
+      // Sans rappel, le journal doit quand même s'ouvrir.
+    }
+  }
   final support = await getApplicationSupportDirectory();
   runApp(
     MyDiaryApp(

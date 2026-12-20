@@ -18,6 +18,7 @@ import 'package:my_diary/journal_index.dart';
 import 'package:my_diary/journal_settings.dart';
 import 'package:my_diary/journal_store.dart';
 import 'package:my_diary/main.dart';
+import 'package:my_diary/reminder.dart';
 import 'package:my_diary/screens/edit_screen.dart';
 import 'package:my_diary/screens/list_screen.dart';
 import 'package:my_diary/screens/lock_screen.dart';
@@ -69,6 +70,37 @@ class FakeDevice extends Device {
 
   @override
   Future<void> saveFolder(String path) async => saved = path;
+
+  // Rappel du soir.
+  bool remindable = true;
+  ReminderSettings reminder = const ReminderSettings();
+  ReminderPermission permission = ReminderPermission.granted;
+  final scheduled = <DateTime>[];
+  int cancels = 0;
+  int permissionAsks = 0;
+  bool notifications = true;
+  bool exact = true;
+
+  @override
+  bool get canRemind => remindable;
+  @override
+  Future<ReminderSettings> reminderSettings() async => reminder;
+  @override
+  Future<void> saveReminderSettings(ReminderSettings s) async => reminder = s;
+  @override
+  Future<ReminderPermission> requestReminderPermission() async {
+    permissionAsks++;
+    return permission;
+  }
+
+  @override
+  Future<bool> notificationsAllowed() async => notifications;
+  @override
+  Future<bool> canScheduleExactReminders() async => exact;
+  @override
+  Future<void> scheduleReminder(DateTime at) async => scheduled.add(at);
+  @override
+  Future<void> cancelReminder() async => cancels++;
 
   // Verrou : Android (système) ou PC (code de l'appli).
   bool system = false;
@@ -1968,10 +2000,16 @@ void main() {
     await start(tester, folder: root.path);
     await tester.tap(find.byTooltip('Réglages'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(
+      find.widgetWithText(SwitchListTile, 'Verrouiller l\'appli'),
+    );
     await tester.pumpAndSettle();
     expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Verrouiller l\'appli'),
+          )
+          .value,
       true,
     );
     expect(find.text('Verrou activé.'), findsOneWidget);
@@ -2824,6 +2862,7 @@ void main() {
     Future<void> open(WidgetTester tester, String tile) async {
       await settings(tester);
       await tester.scrollUntilVisible(find.text(tile), 200);
+      await tester.pumpAndSettle();
       await tap(tester, find.text(tile));
     }
 
@@ -3694,6 +3733,206 @@ void main() {
           expect(c.value.font, f.id);
           await stop(tester);
         }
+      });
+    }
+  });
+
+  group('Rappel du soir', () {
+    // 17 décembre 2026, 12 h (horloge de FakeDevice).
+    final today21 = DateTime(2026, 12, 17, 21);
+    final tomorrow21 = DateTime(2026, 12, 18, 21);
+
+    Future<Finder> reveal(WidgetTester tester, Finder f) async {
+      await tester.scrollUntilVisible(
+        f,
+        300,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      return f;
+    }
+
+    Future<void> openSettings(WidgetTester tester) async {
+      await start(tester, folder: root.path);
+      await tap(tester, find.byTooltip('Réglages'));
+      await reveal(tester, find.text('Rappel du soir'));
+    }
+
+    Finder toggle() => find.widgetWithText(SwitchListTile, 'Rappel du soir');
+
+    testWidgets('la synchro programme aujourd\'hui sans entrée du jour', (
+      tester,
+    ) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      write('2026/12/a.md', entry);
+      await start(tester, folder: root.path);
+      expect(device.scheduled, isNotEmpty);
+      expect(device.scheduled.last, today21);
+      await stop(tester);
+    });
+
+    testWidgets('une entrée du jour reporte à demain', (tester) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      write('2026/12/b.md', '---\ndate: 2026-12-17T08:00:00+01:00\n---\nTôt\n');
+      await start(tester, folder: root.path);
+      expect(device.scheduled, isNotEmpty);
+      expect(device.scheduled.every((d) => d == tomorrow21), isTrue);
+      await stop(tester);
+    });
+
+    testWidgets('enregistrer une entrée aujourd\'hui reprogramme demain', (
+      tester,
+    ) async {
+      // L'éditeur date l'entrée à l'heure réelle : l'horloge suit le jour réel.
+      final n = DateTime.now();
+      device.clock = DateTime(n.year, n.month, n.day);
+      device.reminder = const ReminderSettings(enabled: true);
+      await start(tester, folder: root.path);
+      expect(device.scheduled.last, DateTime(n.year, n.month, n.day, 21));
+      await tap(tester, find.byTooltip('Nouvelle entrée'));
+      await tester.enterText(bodyField, 'Bonjour');
+      await tap(tester, find.byTooltip('Enregistrer'));
+      expect(device.scheduled.last, DateTime(n.year, n.month, n.day + 1, 21));
+      await stop(tester);
+    });
+
+    testWidgets('désactivé : la synchro annule', (tester) async {
+      await start(tester, folder: root.path);
+      expect(device.scheduled, isEmpty);
+      expect(device.cancels, greaterThan(0));
+      await stop(tester);
+    });
+
+    testWidgets('l\'heure par défaut est 21:00, interrupteur éteint', (
+      tester,
+    ) async {
+      await openSettings(tester);
+      expect(find.text('21:00'), findsOneWidget);
+      expect(tester.widget<SwitchListTile>(toggle()).value, isFalse);
+      await stop(tester);
+    });
+
+    testWidgets('activer demande la permission puis programme', (tester) async {
+      await openSettings(tester);
+      device.scheduled.clear();
+      await tap(tester, toggle());
+      expect(device.permissionAsks, 1);
+      expect(device.reminder, const ReminderSettings(enabled: true));
+      expect(tester.widget<SwitchListTile>(toggle()).value, isTrue);
+      expect(device.scheduled.last, today21);
+      await stop(tester);
+    });
+
+    testWidgets('permission refusée : interrupteur éteint et message', (
+      tester,
+    ) async {
+      device.permission = ReminderPermission.denied;
+      await openSettings(tester);
+      await tap(tester, toggle());
+      expect(tester.widget<SwitchListTile>(toggle()).value, isFalse);
+      expect(device.reminder.enabled, isFalse);
+      expect(find.textContaining('réglages d\'Android'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('alarmes exactes refusées : activé, heure approximative', (
+      tester,
+    ) async {
+      device.permission = ReminderPermission.grantedInexact;
+      await openSettings(tester);
+      await tap(tester, toggle());
+      expect(tester.widget<SwitchListTile>(toggle()).value, isTrue);
+      expect(find.textContaining('quelques minutes'), findsOneWidget);
+      expect(device.scheduled.last, today21);
+      await stop(tester);
+    });
+
+    testWidgets('notifications révoquées : la note le dit', (tester) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      device.notifications = false;
+      await openSettings(tester);
+      expect(tester.widget<SwitchListTile>(toggle()).value, isTrue);
+      expect(
+        find.text(
+          'Notifications refusées : autorisez-les dans les réglages d\'Android',
+        ),
+        findsOneWidget,
+      );
+      await stop(tester);
+    });
+
+    testWidgets('alarmes exactes coupées : la note revient à la réouverture', (
+      tester,
+    ) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      device.exact = false;
+      await openSettings(tester);
+      expect(find.textContaining('quelques minutes'), findsOneWidget);
+      await stop(tester);
+    });
+
+    testWidgets('tout autorisé : aucune note', (tester) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      await openSettings(tester);
+      expect(find.textContaining('quelques minutes'), findsNothing);
+      expect(find.textContaining('Notifications refusées'), findsNothing);
+      await stop(tester);
+    });
+
+    testWidgets('changer l\'heure reprogramme', (tester) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      await openSettings(tester);
+      device.scheduled.clear();
+      await tap(tester, find.text('Heure du rappel'));
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '18');
+      await tester.enterText(fields.at(1), '30');
+      await tap(tester, find.text('OK'));
+      expect(device.reminder.minutes, 18 * 60 + 30);
+      expect(find.text('18:30'), findsOneWidget);
+      expect(device.scheduled.last, DateTime(2026, 12, 17, 18, 30));
+      await stop(tester);
+    });
+
+    testWidgets('désactiver annule', (tester) async {
+      device.reminder = const ReminderSettings(enabled: true);
+      await openSettings(tester);
+      final before = device.cancels;
+      await tap(tester, toggle());
+      expect(device.reminder.enabled, isFalse);
+      expect(device.cancels, greaterThan(before));
+      await stop(tester);
+    });
+
+    testWidgets('hors téléphone : inactive avec la mention', (tester) async {
+      device.remindable = false;
+      await openSettings(tester);
+      expect(find.text('Disponible sur le téléphone'), findsOneWidget);
+      await tap(tester, toggle());
+      expect(device.permissionAsks, 0);
+      expect(tester.widget<SwitchListTile>(toggle()).value, isFalse);
+      await stop(tester);
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('360 px, échelle $scale : pas de débordement', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        device.permission = ReminderPermission.grantedInexact;
+        await openSettings(tester);
+        await tap(tester, toggle());
+        await reveal(tester, find.text('Heure du rappel'));
+        expect(tester.takeException(), isNull);
+        await stop(tester);
       });
     }
   });

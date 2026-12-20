@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Textes en français, vouvoiement, sans point d'exclamation. Notification : titre « MyDiary », texte « Et si vous écriviez quelques lignes ce soir ? ».
-- Un seul rappel programmé à la fois (identifiant fixe), jamais une répétition ; désactivé par défaut ; heure par défaut 21 h 00, réglable à la minute près (sélecteur d'heure 24 h).
+- Un seul rappel programmé à la fois (identifiant fixe), répété chaque jour (`DateTimeComponents.time`), remplacé à chaque recalcul ; désactivé par défaut ; heure par défaut 21 h 00, réglable à la minute près (sélecteur d'heure 24 h).
 - Réglages **propres à l'appareil** (`SharedPreferencesAsync`), jamais dans le dossier du journal. Clés : `rappel.actif`, `rappel.minutes` (minutes depuis minuit, 0 à 1439 ; valeur inconnue → 1260).
 - Prochain rappel : s'il existe une entrée pour aujourd'hui (jour = 10 premiers caractères de `IndexedEntry.date`, comme `lib/stats.dart`/`lib/memories.dart`, comparé à la date locale), ou si l'heure d'aujourd'hui est passée ou égale à `now` → demain à l'heure choisie ; sinon aujourd'hui à l'heure choisie.
 - Android seulement : `Device.canRemind` vrai sur Android, faux ailleurs ; sur PC la tuile est visible mais inactive avec la mention « Disponible sur le téléphone ».

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../backup.dart';
+import '../reminder.dart';
 import '../theme.dart';
 import 'appearance_screen.dart';
 import 'list_screen.dart';
@@ -18,6 +19,7 @@ class SettingsScreen extends StatefulWidget {
     required this.root,
     required this.onChoose,
     required this.onOpen,
+    required this.onRemind,
   });
 
   final Device device;
@@ -31,6 +33,9 @@ class SettingsScreen extends StatefulWidget {
   /// Ouvre ce dossier comme journal ; renvoie un message si c'est refusé.
   final Future<String?> Function(String path) onOpen;
 
+  /// Reprogramme le rappel d'après le journal (appelé à chaque réglage).
+  final Future<void> Function() onRemind;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -41,6 +46,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   DateTime? _last;
   String? _folder;
   bool _lock = false;
+  static const _inexactNote =
+      'Alarmes exactes non autorisées : l\'heure peut varier de '
+      'quelques minutes.';
+  ReminderSettings _reminder = const ReminderSettings();
+  String? _reminderNote;
 
   @override
   void initState() {
@@ -52,13 +62,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final date = await widget.device.lastBackup();
     final folder = await widget.device.backupFolder();
     final lock = await widget.device.lockEnabled();
+    final reminder = await widget.device.reminderSettings();
+    String? note;
+    if (reminder.enabled && widget.device.canRemind) {
+      if (!await widget.device.notificationsAllowed()) {
+        note =
+            'Notifications refusées : autorisez-les dans les réglages '
+            'd\'Android';
+      } else if (!await widget.device.canScheduleExactReminders()) {
+        note = _inexactNote;
+      }
+    }
     if (mounted) {
       setState(() {
+        _reminderNote = note;
+        _reminder = reminder;
         _last = date;
         _folder = folder;
         _lock = lock;
       });
     }
+  }
+
+  Future<void> _saveReminder(ReminderSettings s, [String? note]) async {
+    await widget.device.saveReminderSettings(s);
+    if (!mounted) return;
+    setState(() {
+      _reminder = s;
+      _reminderNote = note;
+    });
+    await widget.onRemind();
+  }
+
+  Future<void> _toggleReminder(bool on) async {
+    if (!on) return _saveReminder(ReminderSettings(minutes: _reminder.minutes));
+    // Les permissions ne sont demandées qu'ici, à l'activation.
+    ReminderPermission permission;
+    try {
+      permission = await widget.device.requestReminderPermission();
+    } catch (_) {
+      permission = ReminderPermission.denied;
+    }
+    if (!mounted) return;
+    if (permission == ReminderPermission.denied) {
+      setState(
+        () => _reminderNote =
+            'Notifications refusées : autorisez-les pour MyDiary dans les '
+            'réglages d\'Android.',
+      );
+      return;
+    }
+    await _saveReminder(
+      ReminderSettings(enabled: true, minutes: _reminder.minutes),
+      permission == ReminderPermission.grantedInexact ? _inexactNote : null,
+    );
+  }
+
+  Future<void> _pickReminderTime() async {
+    final at = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: _reminder.minutes ~/ 60,
+        minute: _reminder.minutes % 60,
+      ),
+      initialEntryMode: TimePickerEntryMode.input,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (at == null) return;
+    await _saveReminder(
+      ReminderSettings(
+        enabled: _reminder.enabled,
+        minutes: at.hour * 60 + at.minute,
+      ),
+      _reminderNote,
+    );
   }
 
   /// Un seul travail à la fois ; [job] renvoie le message à afficher.
@@ -346,6 +426,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       subtitle: const Text('Thème, couleur, police, taille'),
                       onTap: () => _open(const AppearanceScreen()),
                     ),
+                    SwitchListTile(
+                      value: _reminder.enabled && widget.device.canRemind,
+                      onChanged: widget.device.canRemind
+                          ? _toggleReminder
+                          : null,
+                      secondary: const Icon(Icons.notifications_outlined),
+                      title: const Text('Rappel du soir'),
+                      subtitle: Text(
+                        !widget.device.canRemind
+                            ? 'Disponible sur le téléphone'
+                            : _reminderNote ??
+                                  'Une notification chaque soir, sauf si '
+                                      'vous avez déjà écrit ce jour-là.',
+                      ),
+                    ),
+                    if (widget.device.canRemind)
+                      ListTile(
+                        enabled: _reminder.enabled,
+                        leading: const Icon(Icons.schedule),
+                        title: const Text('Heure du rappel'),
+                        subtitle: Text(
+                          '${(_reminder.minutes ~/ 60).toString().padLeft(2, '0')}'
+                          ':${(_reminder.minutes % 60).toString().padLeft(2, '0')}',
+                        ),
+                        onTap: _pickReminderTime,
+                      ),
                     ListTile(
                       enabled: !_busy,
                       leading: const Icon(Icons.checklist),
