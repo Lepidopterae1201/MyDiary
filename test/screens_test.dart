@@ -371,6 +371,29 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('bouton Spoiler : entoure la sélection ou insère', (
+    tester,
+  ) async {
+    write('2026/12/a.md', 'un secret\n');
+    await start(tester, folder: root.path);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Modifier'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('texte'));
+    final c = tester.widget<TextField>(field).controller!;
+    c.selection = const TextSelection(baseOffset: 3, extentOffset: 9);
+    await tester.tap(find.byTooltip('Spoiler'));
+    await tester.pump();
+    expect(c.text, 'un ||secret||\n');
+    c.selection = const TextSelection.collapsed(offset: 0);
+    await tester.tap(find.byTooltip('Spoiler'));
+    await tester.pump();
+    expect(c.text, '||||un ||secret||\n');
+    expect(c.selection.baseOffset, 2);
+    await stop(tester);
+  });
+
   testWidgets('image http non chargée', (tester) async {
     File(p.join(tmp.path, 'dehors.png')).writeAsStringSync('x');
     write('2026/12/a/ok é.png', 'x');

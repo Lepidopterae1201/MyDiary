@@ -180,10 +180,7 @@ void main() {
   );
 
   test('les suivis : lus, absents, illisibles, retirés', () async {
-    final a = write(
-      'a.md',
-      '---\nsuivis:\n  Sport: 45\n  Repas: riz\n---\nun',
-    );
+    final a = write('a.md', '---\nsuivis:\n  Sport: 45\n  Repas: riz\n---\nun');
     write('b.md', 'deux');
     write('c.md', '').writeAsBytesSync([0xff, 0xfe, 0x00]);
     await index.sync(store);

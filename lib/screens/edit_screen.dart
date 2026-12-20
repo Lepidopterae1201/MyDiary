@@ -465,6 +465,25 @@ class _EditScreenState extends State<EditScreen> {
     }
   }
 
+  /// Entoure la sélection de `||` ; sans sélection, insère `||||` et place le
+  /// curseur au milieu.
+  void _spoiler() {
+    final text = _body.text;
+    final sel = _body.selection;
+    final a = sel.isValid ? sel.start : text.length;
+    final b = sel.isValid ? sel.end : text.length;
+    final next =
+        '${text.substring(0, a)}||${text.substring(a, b)}||${text.substring(b)}';
+    _body.value = TextEditingValue(
+      text: next,
+      selection: a == b
+          ? TextSelection.collapsed(offset: a + 2)
+          : TextSelection(baseOffset: a + 2, extentOffset: b + 2),
+    );
+    _entry.body = next;
+    _changed();
+  }
+
   /// [name] vide : aucun. Un texte resté tel quel est remplacé ; sinon le
   /// modèle s'ajoute à la fin et « Aucun » ne fait rien.
   void _useTemplate(String name) {
@@ -767,6 +786,11 @@ class _EditScreenState extends State<EditScreen> {
                                 ? null
                                 : () => _attach(images: true),
                             icon: const Icon(Icons.image_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Spoiler',
+                            onPressed: _busy ? null : _spoiler,
+                            icon: const Icon(Icons.visibility_off_outlined),
                           ),
                           if (_draft.path == null)
                             PopupMenuButton<String>(
